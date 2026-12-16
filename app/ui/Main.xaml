@@ -1,0 +1,158 @@
+<Border {NS} x:Name="Root" Background="{StaticResource Bg}" Width="440" TextElement.FontFamily="{StaticResource Sans}" SnapsToDevicePixels="True" UseLayoutRounding="True">
+  <Grid Margin="0,0,0,24">
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+
+    <!-- Title bar: drag anywhere on it -->
+    <Grid x:Name="TitleBar" Height="52" Background="Transparent" Margin="20,0,12,0">
+      <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+        <Border Width="22" Height="22" CornerRadius="6" Background="{StaticResource Solid}">
+          <Canvas Width="22" Height="22">
+            <Rectangle Canvas.Left="5" Canvas.Top="9" Width="2" Height="4" RadiusX="1" RadiusY="1" Fill="{StaticResource OnSolid}"/>
+            <Rectangle Canvas.Left="8.5" Canvas.Top="6.5" Width="2" Height="9" RadiusX="1" RadiusY="1" Fill="{StaticResource OnSolid}"/>
+            <Rectangle Canvas.Left="12" Canvas.Top="5" Width="2" Height="12" RadiusX="1" RadiusY="1" Fill="{StaticResource OnSolid}"/>
+            <Rectangle Canvas.Left="15.5" Canvas.Top="8" Width="2" Height="6" RadiusX="1" RadiusY="1" Fill="{StaticResource OnSolid}"/>
+          </Canvas>
+        </Border>
+        <TextBlock Text="Utter" Margin="10,0,0,1" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource Ink}" VerticalAlignment="Center"/>
+      </StackPanel>
+      <Button x:Name="CloseBtn" Style="{StaticResource Close}" HorizontalAlignment="Right" VerticalAlignment="Center" ToolTip="Close (Utter keeps running)"/>
+    </Grid>
+
+    <ScrollViewer x:Name="Scroller" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+    <Grid Margin="24,4,24,0" ClipToBounds="False">
+
+      <!-- ============================== Setup: pick a key ============================== -->
+      <StackPanel x:Name="SetupPage">
+        <TextBlock Style="{StaticResource H1}" Text="Choose your dictation key"/>
+        <TextBlock Style="{StaticResource Body}" Margin="0,6,0,18" Text="Hold it in any app and talk. Let go, and your words are typed where your cursor is."/>
+
+        <Border CornerRadius="14" Background="{StaticResource Surface}" BorderBrush="{StaticResource Line}" BorderThickness="1" Height="148">
+          <StackPanel VerticalAlignment="Center">
+            <Grid x:Name="Keycap" HorizontalAlignment="Center" MinWidth="148">
+              <Border CornerRadius="12" Background="{StaticResource KeySide}" Margin="0,5,0,0"/>
+              <Border x:Name="KeyTop" CornerRadius="12" Background="{StaticResource KeyTop}" BorderBrush="{StaticResource LineStrong}" BorderThickness="1" Padding="26,15" Margin="0,0,0,5">
+                <Border.RenderTransform><TranslateTransform x:Name="KeyShift"/></Border.RenderTransform>
+                <TextBlock x:Name="KeyName" Text="Right Ctrl" FontSize="19" FontWeight="SemiBold" Foreground="{StaticResource Ink}" HorizontalAlignment="Center"/>
+              </Border>
+            </Grid>
+            <TextBlock x:Name="KeyHint" Style="{StaticResource Small}" HorizontalAlignment="Center" Margin="0,14,0,0" Text="Press it now to try it out"/>
+          </StackPanel>
+        </Border>
+
+        <StackPanel x:Name="KeyChoices" Margin="0,14,0,0">
+          <RadioButton x:Name="KeyRCtrl" Style="{StaticResource Choice}" GroupName="key" Tag="Recommended" Content="Right Ctrl"/>
+          <RadioButton x:Name="KeyRAlt" Style="{StaticResource Choice}" GroupName="key" Content="Right Alt"/>
+          <RadioButton x:Name="KeyCaps" Style="{StaticResource Choice}" GroupName="key" Content="Caps Lock"/>
+          <RadioButton x:Name="KeyOther" Style="{StaticResource Choice}" GroupName="key" Content="Another key&#x2026;"/>
+        </StackPanel>
+
+        <Grid Margin="0,10,0,14">
+          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+          <TextBlock x:Name="ModelLine" Style="{StaticResource Small}" Text="Preparing speech model&#x2026;"/>
+          <TextBlock x:Name="ModelPct" Grid.Column="1" Style="{StaticResource Small}" Margin="12,0,0,0"/>
+        </Grid>
+        <Grid Height="3" Margin="0,-8,0,18" x:Name="ModelBarWrap">
+          <Border CornerRadius="1.5" Background="{StaticResource Line}"/>
+          <Border x:Name="ModelBar" CornerRadius="1.5" Background="{StaticResource Ink}" HorizontalAlignment="Left" Width="0"/>
+        </Grid>
+
+        <Button x:Name="StartBtn" Style="{StaticResource Primary}" Content="Start dictating"/>
+        <TextBlock Style="{StaticResource Small}" HorizontalAlignment="Center" Margin="0,12,0,0" Text="Runs entirely on this PC. Nothing you say leaves it."/>
+      </StackPanel>
+
+      <!-- ============================== Setup: try it ============================== -->
+      <StackPanel x:Name="TryPage" Visibility="Collapsed">
+        <TextBlock Style="{StaticResource H1}" Text="You&#x2019;re all set"/>
+        <TextBlock x:Name="TryLine" Style="{StaticResource Body}" Margin="0,6,0,18" Text="Click the box, hold Right Ctrl, and say something."/>
+        <TextBox x:Name="TryBox" Style="{StaticResource Field}" Height="132" TextWrapping="Wrap" AcceptsReturn="True"/>
+        <StackPanel Margin="0,18,0,22">
+          <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+            <Border Style="{StaticResource Chip}"><TextBlock x:Name="Tip1Key" Text="Right Ctrl" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Ink}"/></Border>
+            <TextBlock Style="{StaticResource Body}" VerticalAlignment="Center"><Run Foreground="{StaticResource Ink}" Text="Hold"/><Run Text=" to talk, release to type"/></TextBlock>
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+            <Border Style="{StaticResource Chip}"><TextBlock x:Name="Tip2Key" Text="Right Ctrl" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Ink}"/></Border>
+            <TextBlock Style="{StaticResource Body}" VerticalAlignment="Center"><Run Foreground="{StaticResource Ink}" Text="Tap"/><Run Text=" for hands-free, tap again to finish"/></TextBlock>
+          </StackPanel>
+          <StackPanel Orientation="Horizontal">
+            <Border Style="{StaticResource Chip}"><TextBlock Text="Esc" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Ink}"/></Border>
+            <TextBlock Style="{StaticResource Body}" VerticalAlignment="Center" Text="Cancel a dictation"/>
+          </StackPanel>
+        </StackPanel>
+        <Button x:Name="DoneBtn" Style="{StaticResource Primary}" Content="Done"/>
+        <TextBlock Style="{StaticResource Small}" HorizontalAlignment="Center" Margin="0,12,0,0" Text="Utter lives in your system tray. Click its icon to change settings."/>
+      </StackPanel>
+
+      <!-- ============================== Home / settings ============================== -->
+      <StackPanel x:Name="HomePage" Visibility="Collapsed">
+        <Border CornerRadius="12" Background="{StaticResource Surface}" BorderBrush="{StaticResource Line}" BorderThickness="1" Padding="16,14">
+          <Grid>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <Grid Width="10" Height="10" Margin="2,5,14,0" VerticalAlignment="Top">
+              <Ellipse x:Name="StatusHalo" Fill="#22C55E" Opacity="0.25" RenderTransformOrigin="0.5,0.5"><Ellipse.RenderTransform><ScaleTransform ScaleX="1.9" ScaleY="1.9"/></Ellipse.RenderTransform></Ellipse>
+              <Ellipse x:Name="StatusDot" Fill="#22C55E"/>
+            </Grid>
+            <StackPanel Grid.Column="1">
+              <TextBlock x:Name="StatusTitle" Style="{StaticResource Label}" FontSize="14.5" Text="Ready"/>
+              <TextBlock x:Name="StatusLine" Style="{StaticResource Body}" FontSize="13" Margin="0,2,0,0" Text="Hold Right Ctrl in any app to dictate."/>
+              <Grid Height="3" Margin="0,10,0,2" x:Name="HomeBarWrap" Visibility="Collapsed">
+                <Border CornerRadius="1.5" Background="{StaticResource Line}"/>
+                <Border x:Name="HomeBar" CornerRadius="1.5" Background="{StaticResource Ink}" HorizontalAlignment="Left" Width="0"/>
+              </Grid>
+            </StackPanel>
+          </Grid>
+        </Border>
+
+        <Grid Margin="0,20,0,0">
+          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+          <StackPanel VerticalAlignment="Center">
+            <TextBlock Style="{StaticResource Label}" Text="Dictation key"/>
+            <TextBlock x:Name="HomeKeyHint" Style="{StaticResource Small}" Margin="0,2,0,0" Text="Hold to talk, tap for hands-free"/>
+          </StackPanel>
+          <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+            <Border Style="{StaticResource Chip}" Padding="9,3,9,4"><TextBlock x:Name="HomeKey" Text="Right Ctrl" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource Ink}"/></Border>
+            <Button x:Name="ChangeKeyBtn" Style="{StaticResource Ghost}" Content="Change"/>
+          </StackPanel>
+        </Grid>
+
+        <Border Height="1" Background="{StaticResource Line}" Margin="0,16"/>
+
+        <Grid>
+          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="200"/></Grid.ColumnDefinitions>
+          <TextBlock Style="{StaticResource Label}" Text="Microphone" VerticalAlignment="Center"/>
+          <ComboBox x:Name="MicBox" Grid.Column="1" Style="{StaticResource Combo}"/>
+        </Grid>
+
+        <Border Height="1" Background="{StaticResource Line}" Margin="0,16"/>
+
+        <TextBlock Style="{StaticResource Label}" Text="Speech model"/>
+        <TextBlock x:Name="ModelHint" Style="{StaticResource Small}" Margin="0,2,0,10" Text="Bigger models are more accurate but take longer."/>
+        <UniformGrid x:Name="ModelGrid" Columns="2"/>
+
+        <Border Height="1" Background="{StaticResource Line}" Margin="0,10,0,16"/>
+
+        <CheckBox x:Name="StartupBox" Style="{StaticResource Switch}" Margin="0,0,0,14">
+          <TextBlock Style="{StaticResource Label}" Text="Start with Windows"/>
+        </CheckBox>
+        <CheckBox x:Name="SpaceBox" Style="{StaticResource Switch}">
+          <StackPanel>
+            <TextBlock Style="{StaticResource Label}" Text="Add a space after each dictation"/>
+            <TextBlock Style="{StaticResource Small}" Margin="0,2,0,0" Text="So back-to-back sentences don&#x2019;t run together"/>
+          </StackPanel>
+        </CheckBox>
+
+        <Border Height="1" Background="{StaticResource Line}" Margin="0,16"/>
+
+        <TextBlock Style="{StaticResource Label}" Text="Recent"/>
+        <TextBlock x:Name="RecentEmpty" Style="{StaticResource Small}" Margin="0,4,0,0" Text="Your last few dictations appear here until you quit. They&#x2019;re never saved to disk."/>
+        <StackPanel x:Name="RecentList" Margin="0,8,0,0"/>
+
+        <Grid Margin="0,18,0,0">
+          <TextBlock x:Name="VersionText" Style="{StaticResource Small}" VerticalAlignment="Center" Text="Utter 1.0.0"/>
+          <Button x:Name="QuitBtn" Style="{StaticResource Ghost}" HorizontalAlignment="Right" Content="Quit Utter"/>
+        </Grid>
+      </StackPanel>
+    </Grid>
+    </ScrollViewer>
+  </Grid>
+</Border>

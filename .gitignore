@@ -1,0 +1,17 @@
+# Build output (app\build.ps1 recreates these; the shipped exe lives in website/downloads)
+app/build/
+app/dist/
+app/test/bin/
+app/test/short.wav
+
+# whisper.cpp binaries are unpacked from the zip on first build
+vendor/whisper-b5907/bin/
+
+# Speech models are large and downloaded by the app (the tests expect base.en here)
+vendor/models/
+
+# Local tooling
+.claude/
+.vercel/
+Thumbs.db
+desktop.ini
