@@ -128,6 +128,12 @@
         <TextBlock Style="{StaticResource Label}" Text="Speech model"/>
         <TextBlock x:Name="ModelHint" Style="{StaticResource Small}" Margin="0,2,0,10" Text="Bigger models are more accurate but take longer."/>
         <UniformGrid x:Name="ModelGrid" Columns="2"/>
+        <CheckBox x:Name="GpuBox" Style="{StaticResource Switch}" Margin="0,8,0,0" Visibility="Collapsed">
+          <StackPanel>
+            <TextBlock Style="{StaticResource Label}" Text="Use graphics card"/>
+            <TextBlock x:Name="GpuLine" Style="{StaticResource Small}" Margin="0,2,0,0" TextWrapping="Wrap"/>
+          </StackPanel>
+        </CheckBox>
 
         <Border Height="1" Background="{StaticResource Line}" Margin="0,10,0,16"/>
 

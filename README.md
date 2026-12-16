@@ -33,6 +33,7 @@ This writes `app\dist\Utter.exe` (about 4.2 MB, with the speech engine embedded)
 Tests:
 
 - `app\test\EngineTest.cs` transcribes `app\test\hello.wav` directly through the engine. Both tests expect the base.en model at `vendor\models\ggml-base.en-q5_1.bin` (download it from [ggerganov/whisper.cpp on Hugging Face](https://huggingface.co/ggerganov/whisper.cpp/tree/main); models aren't in the repo).
+- `app\test\make-accuracy-set.ps1` makes eight spoken test sentences with Windows' built-in voices, and `app\test\AccuracyTest.cs` scores a model on them (word error rate, sentence endings, question marks, time) in clean, noisy and rough audio. `--pack=<cuda zip>,<folder>` runs it on an NVIDIA card through the app's own graphics card loader.
 - `pwsh -STA -File app\test\e2e.ps1` drives the real exe: real keyboard hook, real paste into a test window, with a WAV file standing in for the microphone. It needs its test window to be able to take focus, so run it from a normal terminal rather than from a background process.
 
 ## Running the site locally

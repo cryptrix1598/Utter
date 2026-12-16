@@ -10,9 +10,9 @@
     { name: 'Best', note: 'Any language', mb: 574 },
   ];
   $('#modelList').innerHTML = models.map((m) =>
-    `<div class="model${m.def ? ' def' : ''}"><div><b>${m.name}</b><small>${m.note}</small></div>` +
+    `<div class="model${m.def ? ' def' : ''}"><div><span class="name">${m.name}</span><small>${m.note}</small></div>` +
     `<div class="track"><i style="width:${Math.max(4, (m.mb / 574) * 100).toFixed(1)}%"></i></div>` +
-    `<div class="size">${m.mb} MB</div></div>`).join('');
+    `<div class="size mono">${m.mb} MB</div></div>`).join('');
 
   // ------------------------------------------------------------ toast (Sonner-style)
   const toaster = $('#toaster');
@@ -21,7 +21,7 @@
     if (current) current.dismiss(true);
     const li = document.createElement('li');
     li.className = 'toast';
-    li.innerHTML = '<svg viewBox="0 0 20 20" fill="none"><circle cx="10" cy="10" r="9" fill="var(--ink)"/><path d="m6 10.5 2.6 2.5L14 7.5" stroke="var(--bg)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><div><b></b><span></span></div>';
+    li.innerHTML = '<svg viewBox="0 0 20 20" fill="none"><circle cx="10" cy="10" r="9" fill="var(--ink)"/><path d="m6 10.5 2.6 2.5L14 7.5" stroke="var(--card)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><div><b></b><span></span></div>';
     li.querySelector('b').textContent = title;
     li.querySelector('span').textContent = body;
     toaster.append(li);
@@ -188,12 +188,10 @@
   addEventListener('blur', () => { if (mode === 'listening') release(); });
 
   // ------------------------------------------------------------ the small pill in "How it works"
+  // One still frame of the listening shape. The live version is the hero demo; this one only illustrates.
   const mini = makeBars($('#miniBars'));
-  let miniRaf = 0;
-  const miniFrame = (now) => { const t = now / 1000; drawBars(mini, 'listening', speech(t), t); miniRaf = requestAnimationFrame(miniFrame); };
-  new IntersectionObserver(([e]) => {
-    if (e.isIntersecting && !miniRaf && !reduce) miniRaf = requestAnimationFrame(miniFrame);
-    else if (!e.isIntersecting && miniRaf) { cancelAnimationFrame(miniRaf); miniRaf = 0; }
-  }).observe($('#miniBars'));
-  if (reduce) drawBars(mini, 'listening', 0.6, 1);
+  mini.spans.forEach((s, i) => {
+    const wobble = 0.72 + 0.28 * Math.sin(1.9 + i * 1.7) * Math.sin(0.7 + i * 0.6);
+    s.style.transform = `scaleY(${((3 + 19 * 0.8 * profile[i] * wobble) / 22).toFixed(3)})`;
+  });
 }

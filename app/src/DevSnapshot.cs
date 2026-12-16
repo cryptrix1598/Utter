@@ -18,6 +18,7 @@ namespace Utter
                 try
                 {
                     _main.SetSettings(_s, SafeMics());
+                    UpdateGpu();
                     _recent.Add("Hi Sarah, I just wanted to follow up on yesterday's meeting. Can we move the review to Thursday afternoon?");
                     _recent.Add("Remember to pick up oat milk on the way home.");
                     _main.SetRecent(_recent);

@@ -30,7 +30,7 @@ namespace Utter
         public event Action CaptureRequested, StartClicked, DoneClicked, QuitClicked, Hidden;
         public event Action<string> ModelChosen;
         public event Action<int> MicChosen;
-        public event Action<bool> StartupChanged, SpaceChanged;
+        public event Action<bool> StartupChanged, SpaceChanged, GpuChanged;
 
         public MainWindow(bool dark)
         {
@@ -107,6 +107,7 @@ namespace Utter
             };
             E<CheckBox>("StartupBox").Click += (s, e) => { var h = StartupChanged; if (h != null) h(E<CheckBox>("StartupBox").IsChecked == true); };
             E<CheckBox>("SpaceBox").Click += (s, e) => { var h = SpaceChanged; if (h != null) h(E<CheckBox>("SpaceBox").IsChecked == true); };
+            E<CheckBox>("GpuBox").Click += (s, e) => { var h = GpuChanged; if (h != null) h(E<CheckBox>("GpuBox").IsChecked == true); };
             E<TextBlock>("VersionText").Text = "Utter " + App.Version;
         }
 
@@ -270,6 +271,16 @@ namespace Utter
             RefreshModels(s.Model);
             _quiet = false;
             SetHotkey(s.HotkeyVk);
+        }
+
+        /// <summary>The graphics card switch under the model picker. Hidden on PCs without an NVIDIA card.</summary>
+        public void SetGpu(bool show, bool on, string line, bool error)
+        {
+            var box = E<CheckBox>("GpuBox");
+            box.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+            box.IsChecked = on;
+            E<TextBlock>("GpuLine").Text = line ?? "";
+            E<TextBlock>("GpuLine").Foreground = (Brush)Application.Current.Resources[error ? "Danger" : "Faint"];
         }
 
         public void RefreshModels(string selected)

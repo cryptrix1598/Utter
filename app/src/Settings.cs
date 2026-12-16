@@ -46,6 +46,8 @@ namespace Utter
         public bool TrailingSpace = true;
         public bool SetupDone;
         public bool TrayHintShown;
+        public bool UseGpu = true;           // use an NVIDIA card when there is one (see GpuPack)
+        public bool GpuFailed;               // the card's pack loaded but no CUDA device came up: stay on the CPU
 
         public static Settings Load()
         {
@@ -67,6 +69,8 @@ namespace Utter
                         case "trailingSpace": s.TrailingSpace = v == "1"; break;
                         case "setupDone": s.SetupDone = v == "1"; break;
                         case "trayHintShown": s.TrayHintShown = v == "1"; break;
+                        case "useGpu": s.UseGpu = v == "1"; break;
+                        case "gpuFailed": s.GpuFailed = v == "1"; break;
                     }
                 }
                 if (s.HotkeyVk <= 0 || s.HotkeyVk > 254) s.HotkeyVk = Keys.RightCtrl;
@@ -89,6 +93,8 @@ namespace Utter
                     "trailingSpace=" + (TrailingSpace ? 1 : 0),
                     "setupDone=" + (SetupDone ? 1 : 0),
                     "trayHintShown=" + (TrayHintShown ? 1 : 0),
+                    "useGpu=" + (UseGpu ? 1 : 0),
+                    "gpuFailed=" + (GpuFailed ? 1 : 0),
                 };
                 File.WriteAllLines(Paths.SettingsFile, lines, Encoding.UTF8);
             }

@@ -14,7 +14,7 @@ namespace Utter
 {
     internal sealed partial class App
     {
-        public const string Version = "1.0.0";
+        public const string Version = "1.1.0";
 
         enum State { Idle, Holding, Locked, Working }
 
@@ -35,6 +35,11 @@ namespace Utter
         double _dlFraction;
         string _modelError;
         bool _loading;
+
+        CancellationTokenSource _gpuCts;
+        double _gpuFraction;
+        string _gpuError;
+        DispatcherTimer _restartTimer;
 
         State _state;
         DateTime _pressAt;
@@ -64,9 +69,18 @@ namespace Utter
                     return 0;
                 }
 
+                // Dev aid: render the screens without touching a running copy (no single-instance lock, no key hook).
+                if (a.Contains("--snapshot")) { new App().Run(a); return 0; }
+
                 bool created;
                 using (var mutex = new Mutex(true, Installer.MutexName, out created))
                 {
+                    // A restart (to switch to the graphics card) starts before the old copy has finished quitting.
+                    if (!created && a.Contains("--relaunch"))
+                    {
+                        try { created = mutex.WaitOne(TimeSpan.FromSeconds(20)); }
+                        catch (AbandonedMutexException) { created = true; }
+                    }
                     if (!created)
                     {
                         EventWaitHandle ev;
@@ -100,6 +114,7 @@ namespace Utter
             _app.DispatcherUnhandledException += (s, e) => { Log.Write("ui: " + e.Exception); e.Handled = true; };
             _ui = _app.Dispatcher;
             _s = Settings.Load();
+            if (!ChooseNatives()) { StartAgain(args.Contains("--background")); return; }
 
             _rec = new Recorder();
             _overlay = new Overlay();
@@ -117,7 +132,7 @@ namespace Utter
             _hook.Chord += () => { if (_state == State.Holding) Cancel(); };
             _hook.Escape += () => { if (_state == State.Holding || _state == State.Locked) Cancel(); };
             _hook.Captured += OnCaptured;
-            _hook.Start();
+            if (!args.Contains("--snapshot")) _hook.Start();
 
             _watchdog = new DispatcherTimer(DispatcherPriority.Normal, _ui) { Interval = TimeSpan.FromMilliseconds(120) };
             _watchdog.Tick += Watchdog;
@@ -327,9 +342,18 @@ namespace Utter
         {
             _loading = true;
             UpdateStatus();
+            WhisperEngine.UseGpuOverride = _s.UseGpu ? (bool?)null : false;
             Task.Run(() =>
             {
-                var e = new WhisperEngine(m.Path, m.Multilingual);
+                WhisperEngine e;
+                try { e = new WhisperEngine(m.Path, m.Multilingual); }
+                catch (Exception ex) when (WhisperEngine.GpuName != null && WhisperEngine.UseGpuOverride != false)
+                {
+                    // Not enough graphics memory, most likely. The pack's DLLs run on the processor too.
+                    Log.Write("gpu load failed, using the processor: " + ex.Message);
+                    WhisperEngine.UseGpuOverride = false;
+                    e = new WhisperEngine(m.Path, m.Multilingual);
+                }
                 e.Transcribe(new float[Recorder.SampleRate]); // warm up so the first dictation is quick
                 return e;
             }).ContinueWith(t => _ui.BeginInvoke(new Action(() =>
@@ -354,7 +378,140 @@ namespace Utter
                 _main.RefreshModels(_s.Model);
                 // If the user switched models while this one loaded, follow them.
                 if (ModelCatalog.Find(_s.Model) != m) PrepareModel();
+                else FetchGpuPackIfUseful();
             })));
+        }
+
+        // ======================================================================== graphics card
+
+        /// <summary>
+        /// Decides, before anything loads whisper, whether to use the graphics card pack. Returns false when
+        /// the pack failed halfway through loading and the app must start again on the processor.
+        /// </summary>
+        bool ChooseNatives()
+        {
+            if (!_s.UseGpu || _s.GpuFailed || Nvidia.Name == null || !GpuPack.Installed) return true;
+            WhisperEngine.NativeDir = GpuPack.Dir;
+            try
+            {
+                WhisperEngine.LoadBackends();
+                if (WhisperEngine.GpuName != null) return true;
+                // Old driver or unsupported card. The pack's processor code still works for this session.
+                Log.Write("gpu pack loaded but no CUDA device came up; staying on the processor");
+                _s.GpuFailed = true;
+                _s.Save();
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Log.Write("gpu pack failed to load: " + ex.Message);
+                _s.GpuFailed = true;
+                _s.Save();
+                return false;
+            }
+        }
+
+        static bool IsBig(ModelInfo m) { return m != null && (m.Id == "large-v3-turbo" || m.Id == "small.en"); }
+
+        /// <summary>Fetches the pack once Accurate or Best is in use on a PC with an NVIDIA card.</summary>
+        void FetchGpuPackIfUseful()
+        {
+            if (_gpuCts != null || !_s.UseGpu || _s.GpuFailed || Nvidia.Name == null || !IsBig(ModelCatalog.Find(_s.Model))) return;
+            if (GpuPack.Installed) { RestartWhenIdle(); return; }
+            var cts = new CancellationTokenSource();
+            _gpuCts = cts;
+            _gpuFraction = 0;
+            _gpuError = null;
+            Log.Write("gpu pack: downloading for " + Nvidia.Name);
+            Task.Run(() => GpuPack.Install((have, total) => _ui.BeginInvoke(new Action(() =>
+            {
+                if (_gpuCts != cts) return;
+                _gpuFraction = (double)have / total;
+                UpdateGpu();
+            })), cts.Token)).ContinueWith(t => _ui.BeginInvoke(new Action(() =>
+            {
+                if (_gpuCts != cts) return;
+                _gpuCts = null;
+                if (t.IsCanceled || (t.IsFaulted && t.Exception.GetBaseException() is OperationCanceledException)) { UpdateGpu(); return; }
+                if (t.IsFaulted)
+                {
+                    _gpuError = t.Exception.GetBaseException().Message;
+                    Log.Write("gpu pack: " + _gpuError);
+                    UpdateGpu();
+                    return;
+                }
+                UpdateGpu();
+                RestartWhenIdle();
+            })));
+            UpdateGpu();
+        }
+
+        void OnGpuChanged(bool on)
+        {
+            _s.UseGpu = on;
+            if (on) _s.GpuFailed = false; // turning it back on means "try again"
+            _s.Save();
+            if (!on && _gpuCts != null) { _gpuCts.Cancel(); _gpuCts = null; }
+            if (WhisperEngine.NativeDir != null)
+            {
+                // The pack is loaded: switching is just reloading the model on the card or the processor.
+                var m = _engineModel;
+                if (m != null && m.Installed && !_loading) LoadEngine(m);
+            }
+            else if (on) FetchGpuPackIfUseful();
+            UpdateGpu();
+        }
+
+        /// <summary>The pack's DLLs can't replace ones already loaded, so the app restarts itself between dictations.</summary>
+        void RestartWhenIdle()
+        {
+            if (WhisperEngine.NativeDir != null || !_s.UseGpu || !GpuPack.Installed) return;
+            if (_restartTimer == null)
+            {
+                _restartTimer = new DispatcherTimer(DispatcherPriority.Background, _ui) { Interval = TimeSpan.FromSeconds(1) };
+                _restartTimer.Tick += (s, e) =>
+                {
+                    if (_state != State.Idle || _loading || _dlCts != null || _capturing) return;
+                    _restartTimer.Stop();
+                    Log.Write("restarting to use the graphics card");
+                    StartAgain(!_main.Win.IsVisible);
+                    Quit();
+                };
+            }
+            _restartTimer.Start();
+            UpdateGpu();
+        }
+
+        static void StartAgain(bool background)
+        {
+            string self = Process.GetCurrentProcess().MainModule.FileName;
+            var args = new List<string> { "--relaunch" };
+            if (background) args.Add("--background");
+            if (Array.Exists(Environment.GetCommandLineArgs(), x => x.Equals("--portable", StringComparison.OrdinalIgnoreCase))) args.Add("--portable");
+            Process.Start(new ProcessStartInfo(self, string.Join(" ", args)) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(self) });
+        }
+
+        void UpdateGpu()
+        {
+            string card = Nvidia.Name;
+            if (card == null || _main == null) { if (_main != null) _main.SetGpu(false, false, null, false); return; }
+            string line;
+            bool error = false;
+            if (!_s.UseGpu) line = "Off. Speech runs on your processor";
+            else if (_engine != null && _engine.OnGpu) line = "Running on your " + WhisperEngine.GpuName;
+            else if (_s.GpuFailed) line = "Your " + card + " couldn’t be used, so speech runs on your processor";
+            else if (_gpuCts != null) line = "Downloading graphics card support · " + Math.Round(_gpuFraction * GpuPack.Size / 1e6) + " of " + GpuPack.SizeLabel;
+            else if (_gpuError != null) { line = _gpuError; error = true; }
+            else if (GpuPack.Installed && WhisperEngine.NativeDir == null) line = "Switching to your " + card + "…";
+            else if (GpuPack.Installed) line = "Loading onto your " + card + "…";
+            else
+            {
+                var m = ModelCatalog.Find(_s.Model);
+                line = IsBig(m)
+                    ? "Makes " + m.Name + " near-instant on your " + card + ". Downloads " + GpuPack.SizeLabel + " once"
+                    : "Makes Accurate and Best near-instant on your " + card + ". Downloads " + GpuPack.SizeLabel + " once, when you pick one";
+            }
+            _main.SetGpu(true, _s.UseGpu, line, error);
         }
 
         void UpdateStatus()
@@ -385,6 +542,7 @@ namespace Utter
                 if (_paused) _main.SetStatus("Paused", "Dictation is off. Resume it from the tray icon.", "paused");
                 else _main.SetStatus("Ready", "Hold " + key + " in any app to dictate.", "ready");
             }
+            UpdateGpu();
             if (_tray != null)
             {
                 string tip = _paused ? "Utter · paused" : _engine == null ? "Utter · getting ready" : "Utter · hold " + key + " to dictate";
@@ -422,6 +580,7 @@ namespace Utter
             _main.MicChosen += i => { _s.Microphone = i; _s.Save(); };
             _main.StartupChanged += on => { _s.StartWithWindows = on; _s.Save(); Installer.SetStartup(on); };
             _main.SpaceChanged += on => { _s.TrailingSpace = on; _s.Save(); };
+            _main.GpuChanged += OnGpuChanged;
         }
 
         void OnCaptured(int vk)
@@ -500,6 +659,8 @@ namespace Utter
             try { _tray.Visible = false; _tray.Dispose(); } catch { }
             try { _hook.Dispose(); } catch { }
             CancelDownload();
+            if (_gpuCts != null) { _gpuCts.Cancel(); _gpuCts = null; }
+            if (_restartTimer != null) _restartTimer.Stop();
             try { if (_engine != null) _engine.Dispose(); } catch { }
             _app.Shutdown();
         }

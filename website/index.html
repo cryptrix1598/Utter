@@ -11,7 +11,7 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400..700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400..600&family=JetBrains+Mono:wght@400&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -30,23 +30,24 @@
 
 <main id="main">
   <div class="wrap hero">
-    <span class="badge in" style="--d:0ms"><i></i>Free for Windows 10 and 11</span>
-    <h1 class="in" style="--d:60ms">Hold a key. Talk.<br>It types.</h1>
-    <p class="lede in" style="--d:120ms">Utter is dictation that runs entirely on your PC. Hold Right Ctrl in any app, say what you mean, and let go. No account, no subscription, nothing sent to the cloud.</p>
+    <h1 class="in" style="--d:0ms">Hold a key, talk,<br>and it types</h1>
+    <p class="lede in" style="--d:60ms">Utter is free dictation for Windows 10 and 11 that runs entirely on your PC. Hold <kbd>Right Ctrl</kbd> in any app, say what you mean, and let go. No account, no subscription, nothing sent to the cloud.</p>
 
-    <div class="cta in" style="--d:170ms">
+    <div class="cta in" style="--d:120ms">
       <a class="dl" id="dl" href="downloads/Utter.exe" download="Utter.exe" data-state="idle">
         <span class="icon" aria-hidden="true">
-          <svg class="win arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="m7 10.5 5 5 5-5"/><path d="M5 20h14"/></svg>
-          <svg class="check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>
+          <svg class="win arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17V3"/><path d="m6 11 6 6 6-6"/><path d="M19 21H5"/></svg>
+          <svg class="check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
         </span>
         <span class="labels"><span class="idle">Download for Windows</span><span class="done" aria-hidden="true">Download started</span></span>
       </a>
-      <span class="meta">Utter.exe &middot; 4.2 MB &middot; v1.0.0 &middot; 64-bit</span>
-      <div class="next" id="next" aria-live="polite"><div>Open <b>Utter.exe</b> from your Downloads. It sets itself up in a few seconds, then asks which key you&rsquo;d like to use. If Windows shows a blue warning, see <a href="#smartscreen">this note</a>.</div></div>
+      <div class="after">
+        <span class="meta mono">Utter.exe &middot; 4.2 MB &middot; v1.1.0 &middot; 64-bit</span>
+        <div class="next" id="next" aria-live="polite">Open <b>Utter.exe</b> from your Downloads. It sets itself up in a few seconds, then asks which key you&rsquo;d like to use. Blue warning from Windows? See <a href="#smartscreen">this note</a>.</div>
+      </div>
     </div>
 
-    <div class="stage in" style="--d:260ms" id="demo">
+    <div class="stage in" style="--d:180ms" id="demo">
       <div class="appwin" aria-hidden="true">
         <div class="appbar">
           <span>New message</span>
@@ -56,24 +57,24 @@
             <span><svg viewBox="0 0 10 10"><path d="M1.5 1.5l7 7M8.5 1.5l-7 7" stroke-width="1"/></svg></span>
           </span>
         </div>
-        <div class="field"><b>To</b>Sarah</div>
-        <div class="field"><b>Subject</b>Thursday review</div>
-        <div class="doc" id="doc"><span class="ph">Hold Right Ctrl and talk&hellip;</span><span class="caret"></span></div>
-      </div>
-      <div class="pillzone">
-        <div class="pill" id="pill" data-mode="hidden">
-          <button class="pb x" id="pillX" aria-label="Cancel" tabindex="-1"><svg width="10" height="10" viewBox="0 0 10 10"><path d="M1 1l8 8M9 1L1 9" stroke="#ededed" stroke-width="1.6" stroke-linecap="round"/></svg></button>
-          <div class="bars" id="bars"></div>
-          <span class="msg" id="pillMsg"></span>
-          <button class="pb stop" id="pillStop" aria-label="Finish" tabindex="-1"><svg width="10" height="10" viewBox="0 0 10 10"><rect x=".5" y=".5" width="9" height="9" rx="2" fill="#fff"/></svg></button>
+        <div class="field"><span>To</span>Sarah</div>
+        <div class="field"><span>Subject</span>Thursday review</div>
+        <div class="doc" id="doc"><span class="ph">Hold <kbd>Right Ctrl</kbd> and talk&hellip;</span><span class="caret"></span></div>
+        <div class="pillzone">
+          <div class="pill" id="pill" data-mode="hidden">
+            <button class="pb x" id="pillX" aria-label="Cancel" tabindex="-1"><svg width="10" height="10" viewBox="0 0 10 10"><path d="M1 1l8 8M9 1L1 9" stroke="#ededed" stroke-width="1.5" stroke-linecap="round"/></svg></button>
+            <div class="bars" id="bars"></div>
+            <span class="msg" id="pillMsg"></span>
+            <button class="pb stop" id="pillStop" aria-label="Finish" tabindex="-1"><svg width="10" height="10" viewBox="0 0 10 10"><rect x=".5" y=".5" width="9" height="9" rx="2" fill="#fff"/></svg></button>
+          </div>
         </div>
       </div>
+      <div class="demo-hint">
+        <button class="keycap" id="keycap" aria-label="Hold to dictate in the preview"><span>Right Ctrl</span></button>
+        <span>Hold to talk &middot; tap for hands-free &middot; <span class="nw"><kbd>Esc</kbd> cancels</span></span>
+      </div>
     </div>
-    <div class="demo-hint">
-      <button class="keycap" id="keycap" aria-label="Hold to dictate in the preview"><span>Right Ctrl</span></button>
-      <span>Hold to talk &middot; tap for hands-free &middot; <kbd>Esc</kbd> cancels</span>
-    </div>
-    <p class="small sim">Try it with your keyboard or the key above. This preview is simulated; the app uses your voice.</p>
+    <p class="sim">Try it with your keyboard or the key above. This preview is simulated; the app uses your voice.</p>
   </div>
 
   <section id="how" class="wrap">
@@ -83,62 +84,64 @@
     </div>
     <div class="steps">
       <div class="step">
-        <div class="viz"><div class="file"><img src="favicon.png" alt=""><div style="flex:1"><b>Utter.exe</b><small>4.2 MB &middot; Done</small><div class="bar"><i></i></div></div></div></div>
-        <div class="txt"><h3>Download and open</h3><p>It copies itself into place, adds itself to the Start menu and fetches its speech model once (60 MB).</p></div>
+        <div class="viz" aria-hidden="true"><div class="file"><img src="favicon.png" alt=""><div class="info"><span class="name">Utter.exe</span><span class="mono">4.2 MB &middot; Done</span><div class="bar"><i></i></div></div></div></div>
+        <h3>Download and open</h3>
+        <p>It copies itself into place, adds itself to the Start menu and fetches its speech model once (60 MB).</p>
       </div>
       <div class="step">
-        <div class="viz"><div class="radios"><div class="on"><i></i>Right Ctrl<em>Recommended</em></div><div><i></i>Right Alt</div><div><i></i>Caps Lock</div></div></div>
-        <div class="txt"><h3>Pick your key</h3><p>Right Ctrl is ready to go. Prefer something else? Press any key and it&rsquo;s yours.</p></div>
+        <div class="viz" aria-hidden="true"><div class="radios"><div class="on"><i></i><kbd>Right Ctrl</kbd><em>Recommended</em></div><div><i></i><kbd>Right Alt</kbd></div><div><i></i><kbd>Caps Lock</kbd></div></div></div>
+        <h3>Pick your key</h3>
+        <p><kbd>Right Ctrl</kbd> is ready to go. Prefer something else? Press any key and it&rsquo;s yours.</p>
       </div>
       <div class="step">
-        <div class="viz"><div class="pill mini on" data-mode="listening"><div class="bars" id="miniBars"></div></div></div>
-        <div class="txt"><h3>Hold, talk, let go</h3><p>Your words land wherever your cursor is: email, docs, chat, your code editor, the browser.</p></div>
+        <div class="viz" aria-hidden="true"><div class="pill mini on" data-mode="listening"><div class="bars" id="miniBars"></div></div></div>
+        <h3>Hold, talk, let go</h3>
+        <p>Your words land wherever your cursor is: email, docs, chat, your code editor, the browser.</p>
       </div>
     </div>
   </section>
 
-  <section class="wrap">
+  <section class="wrap split">
     <div class="sec-head">
       <h2>Everything stays on your computer</h2>
-      <p>Speech recognition runs on your processor with Whisper, the open-source speech model. Your audio is never uploaded, stored or shared.</p>
+      <p>Speech recognition runs on your processor with Whisper, the open-source speech model. Once the model is downloaded it works fully offline, with no account and no server to send anything to. Your audio is never uploaded, stored or shared.</p>
     </div>
-    <div class="grid">
-      <div class="feat"><svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="10" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg><h3>Private by design</h3><p>Works fully offline once the model is downloaded. There&rsquo;s no account and no server to send anything to.</p></div>
-      <div class="feat"><svg viewBox="0 0 24 24"><path d="M13 3 5 14h6l-1 7 8-11h-6l1-7Z"/></svg><h3>Quick</h3><p>On a modern 8-core desktop, ten seconds of speech turns into text in about half a second.</p></div>
-      <div class="feat"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="14" rx="2.5"/><path d="M8 21h8M7 9h6M7 13h10"/></svg><h3>Works in every app</h3><p>Text is pasted at your cursor, and whatever was on your clipboard is put back afterwards.</p></div>
-      <div class="feat"><svg viewBox="0 0 24 24"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Z"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><h3>Hold or hands-free</h3><p>Hold the key while you talk, or tap it once to keep listening and tap again when you&rsquo;re done.</p></div>
-      <div class="feat"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h10M4 17h13"/></svg><h3>Just your words</h3><p>No rewriting, no tone changes, no summaries. What you say is what gets typed, with punctuation.</p></div>
-      <div class="feat"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M9 12.5l2 2 4-4.5"/></svg><h3>Free, for real</h3><p>No trial, no word limit, no sign-in. It&rsquo;s a 4 MB download that stays out of your way in the tray.</p></div>
-    </div>
+    <ul class="feats">
+      <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/></svg><h3>Text in about half a second</h3><p>On a modern 8-core desktop, ten seconds of speech turns into text in about half a second.</p></li>
+      <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 22h-1a4 4 0 0 1-4-4V6a4 4 0 0 1 4-4h1"/><path d="M7 22h1a4 4 0 0 0 4-4v-1"/><path d="M7 2h1a4 4 0 0 1 4 4v1"/></svg><h3>Types into any app</h3><p>Text is pasted at your cursor, and whatever was on your clipboard is put back afterwards.</p></li>
+      <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19v3"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><rect x="9" y="2" width="6" height="13" rx="3"/></svg><h3>Hold or hands-free</h3><p>Hold the key while you talk, or tap it once to keep listening and tap again when you&rsquo;re done.</p></li>
+      <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 6H3"/><path d="M15 12H3"/><path d="M17 18H3"/></svg><h3>Just your words</h3><p>No rewriting, no tone changes, no summaries. What you say is what gets typed, with punctuation.</p></li>
+      <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16c5 0 7-8 12-8a4 4 0 0 1 0 8c-5 0-7-8-12-8a4 4 0 1 0 0 8"/></svg><h3>No trial, no word limit</h3><p>Free, with no sign-in. It&rsquo;s a 4 MB download that stays out of your way in the tray.</p></li>
+    </ul>
   </section>
 
   <section id="models" class="wrap">
     <div class="sec-head">
       <h2>Pick speed or accuracy</h2>
-      <p>Balanced is the default and handles everyday dictation well. Switch any time in settings; Utter keeps working with the old model while a new one downloads.</p>
+      <p>Balanced is the default and handles everyday dictation well. Switch any time in settings; Utter keeps working with the old model while a new one downloads. With an NVIDIA graphics card, Accurate and Best come back in well under a second.</p>
     </div>
     <div class="models" id="modelList"></div>
   </section>
 
   <section id="faq" class="narrow faq">
     <div class="sec-head"><h2>Questions</h2></div>
-    <details><summary>Is it really free?<svg viewBox="0 0 16 16"><path d="M8 2v12M2 8h12"/></svg></summary><div class="a"><p>Yes. There&rsquo;s no paid tier, no trial and no account. Everything runs on your own computer, so there&rsquo;s nothing for us to charge for.</p></div></details>
-    <details><summary>Does it use AI?<svg viewBox="0 0 16 16"><path d="M8 2v12M2 8h12"/></svg></summary><div class="a"><p>Only to turn speech into text. Utter uses Whisper, an open-source speech recognition model, running locally through whisper.cpp. There&rsquo;s no chatbot, no rewriting and no cloud service. The words you say are the words you get.</p></div></details>
-    <details id="smartscreen"><summary>Windows says &ldquo;Windows protected your PC&rdquo;<svg viewBox="0 0 16 16"><path d="M8 2v12M2 8h12"/></svg></summary><div class="a"><p>That&rsquo;s SmartScreen, which warns about new apps that aren&rsquo;t yet widely downloaded or code-signed. Click <b>More info</b>, then <b>Run anyway</b>. You&rsquo;ll only see it the first time.</p></div></details>
-    <details><summary>Does it need the internet?<svg viewBox="0 0 16 16"><path d="M8 2v12M2 8h12"/></svg></summary><div class="a"><p>Once, to download the speech model (60 MB for the default). After that, Utter works completely offline.</p></div></details>
-    <details><summary>Which languages does it understand?<svg viewBox="0 0 16 16"><path d="M8 2v12M2 8h12"/></svg></summary><div class="a"><p>The Fast, Balanced and Accurate models are tuned for English. Choose Best in settings to dictate in around 100 languages; it detects the language automatically.</p></div></details>
-    <details><summary>Does it work everywhere?<svg viewBox="0 0 16 16"><path d="M8 2v12M2 8h12"/></svg></summary><div class="a"><p>Anywhere you can paste text. The one exception is apps running as administrator: Windows doesn&rsquo;t let regular apps send keystrokes to them.</p><p>Right Ctrl still works as Ctrl for shortcuts. If you press another key while holding it, Utter steps aside.</p></div></details>
-    <details><summary>What do I need?<svg viewBox="0 0 16 16"><path d="M8 2v12M2 8h12"/></svg></summary><div class="a"><p>Windows 10 or 11 (64-bit), a microphone, and about 100 MB of disk space for the default model. Nothing else to install.</p></div></details>
-    <details><summary>How do I uninstall it?<svg viewBox="0 0 16 16"><path d="M8 2v12M2 8h12"/></svg></summary><div class="a"><p>Open Settings, go to Apps, then Installed apps, find Utter and choose Uninstall. It removes the app, its speech models and its settings.</p></div></details>
+    <details><summary>Is it really free?<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg></summary><div class="a"><p>Yes. There&rsquo;s no paid tier, no trial and no account. Everything runs on your own computer, so there&rsquo;s nothing for us to charge for.</p></div></details>
+    <details><summary>Does it use AI?<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg></summary><div class="a"><p>Only to turn speech into text. Utter uses Whisper, an open-source speech recognition model, running locally through whisper.cpp. There&rsquo;s no chatbot, no rewriting and no cloud service. The words you say are the words you get.</p></div></details>
+    <details id="smartscreen"><summary>Windows says &ldquo;Windows protected your PC&rdquo;<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg></summary><div class="a"><p>That&rsquo;s SmartScreen, which warns about new apps that aren&rsquo;t yet widely downloaded or code-signed. Click <b>More info</b>, then <b>Run anyway</b>. You&rsquo;ll only see it the first time.</p></div></details>
+    <details><summary>Does it need the internet?<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg></summary><div class="a"><p>Once, to download the speech model (60 MB for the default). If you pick Accurate or Best on a PC with an NVIDIA graphics card, Utter also downloads graphics card support once (736 MB). After that, it works completely offline.</p></div></details>
+    <details><summary>Which languages does it understand?<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg></summary><div class="a"><p>The Fast, Balanced and Accurate models are tuned for English. Choose Best in settings to dictate in around 100 languages; it detects the language automatically.</p></div></details>
+    <details><summary>Does it work everywhere?<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg></summary><div class="a"><p>Anywhere you can paste text. The one exception is apps running as administrator: Windows doesn&rsquo;t let regular apps send keystrokes to them.</p><p><kbd>Right Ctrl</kbd> still works as <kbd>Ctrl</kbd> for shortcuts. If you press another key while holding it, Utter steps aside.</p></div></details>
+    <details><summary>What do I need?<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg></summary><div class="a"><p>Windows 10 or 11 (64-bit), a microphone, and about 100 MB of disk space for the default model. Nothing else to install.</p></div></details>
+    <details><summary>How do I uninstall it?<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg></summary><div class="a"><p>Open Settings, go to Apps, then Installed apps, find Utter and choose Uninstall. It removes the app, its speech models and its settings.</p></div></details>
   </section>
 
   <div class="wrap final">
     <h2>Say it instead of typing it</h2>
-    <p>Free. Local. Ready in under a minute.</p>
+    <p>Free, local and ready in under a minute</p>
     <a class="dl small" href="downloads/Utter.exe" download="Utter.exe" data-state="idle">
       <span class="icon" aria-hidden="true">
-        <svg class="win arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="m7 10.5 5 5 5-5"/><path d="M5 20h14"/></svg>
-        <svg class="check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>
+        <svg class="win arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17V3"/><path d="m6 11 6 6 6-6"/><path d="M19 21H5"/></svg>
+        <svg class="check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
       </span>
       <span class="labels"><span class="idle">Download for Windows</span><span class="done" aria-hidden="true">Download started</span></span>
     </a>
@@ -147,7 +150,7 @@
 
 <div class="wrap">
   <footer>
-    <span>Utter 1.0.0 &middot; Free dictation for Windows</span>
+    <span>Utter 1.1.0 &middot; Free dictation for Windows</span>
     <span>Speech recognition by <a href="https://github.com/ggml-org/whisper.cpp">whisper.cpp</a> (MIT)</span>
   </footer>
 </div>
