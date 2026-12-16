@@ -46,10 +46,9 @@ Then open http://127.0.0.1:5173.
 ## Deploying the site on Vercel
 
 1. In Vercel, choose **Add New > Project** and import this repo.
-2. Set **Root Directory** to `website` and **Framework Preset** to **Other**. Leave the build command empty.
-3. Deploy. The download button serves `website/downloads/Utter.exe`.
+2. Deploy with the defaults. `vercel.json` at the repo root tells Vercel to serve only the `website` folder, so leave **Root Directory** blank.
 
-When you rebuild the app, commit the new `website/downloads/Utter.exe` and push; Vercel redeploys on its own.
+The download button serves `website/downloads/Utter.exe`. When you rebuild the app, commit the new `website/downloads/Utter.exe` and push; Vercel redeploys on its own.
 
 ## Notes
 
