@@ -1,7 +1,7 @@
 # Utter
 
-Free, local dictation for Windows. Hold a key, talk, let go: your words are typed where your cursor is.
-Speech recognition runs on your PC with [whisper.cpp](https://github.com/ggml-org/whisper.cpp) (MIT). No account, no cloud, no AI rewriting.
+Free, local dictation for Windows and Mac. Hold a key, talk, let go: your words are typed where your cursor is.
+Speech recognition runs on your own computer with [whisper.cpp](https://github.com/ggml-org/whisper.cpp) (MIT). No account, no cloud, no AI rewriting.
 
 ## What's here
 
