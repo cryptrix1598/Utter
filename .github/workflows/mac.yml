@@ -1,0 +1,21 @@
+name: Build Utter for Mac
+
+# Builds the native Mac app (universal: Apple silicon + Intel) on GitHub's Macs.
+# Download Utter-mac.zip from the run's "Artifacts" section.
+on:
+  push:
+    paths: ['mac/**', '.github/workflows/mac.yml']
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: mac/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Utter-mac
+          path: mac/dist/Utter-mac.zip
+          retention-days: 30
