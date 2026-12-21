@@ -30,11 +30,17 @@ final class UIModel: ObservableObject {
     @Published var keyPressed = false
     @Published var waitingForKey = false
     @Published var model = "base.en"
-    @Published var modelLine = "Preparing speech model…", modelPct = "", progress: Double = 0, showProgress = false
-    @Published var statusTitle = "Ready", statusLine = "", statusKind = "ready"
+    @Published var modelLine = "Preparing speech model…"
+    @Published var modelPct = ""
+    @Published var progress: Double = 0
+    @Published var showProgress = false
+    @Published var statusTitle = "Ready"
+    @Published var statusLine = ""
+    @Published var statusKind = "ready"
     @Published var mic = ""
     @Published var mics: [(String, String)] = []
-    @Published var openAtLogin = true, trailingSpace = true
+    @Published var openAtLogin = true
+    @Published var trailingSpace = true
     @Published var recent: [String] = []
     @Published var permissionsOK = true
     @Published var tryText = ""
