@@ -48,6 +48,9 @@ namespace Utter
         public bool TrayHintShown;
         public bool UseGpu = true;           // use an NVIDIA card when there is one (see GpuPack)
         public bool GpuFailed;               // the card's pack loaded but no CUDA device came up: stay on the CPU
+        public string CoachKey = "";          // AIOS2 > Assumptions > Live coach
+        public string CoachUrl = CoachClient.DefaultUrl;
+        public bool CoachEnabled = true;      // Right Shift opens the live coach
 
         public static Settings Load()
         {
@@ -71,6 +74,9 @@ namespace Utter
                         case "trayHintShown": s.TrayHintShown = v == "1"; break;
                         case "useGpu": s.UseGpu = v == "1"; break;
                         case "gpuFailed": s.GpuFailed = v == "1"; break;
+                        case "coachKey": s.CoachKey = v; break;
+                        case "coachUrl": if (v.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) s.CoachUrl = v; break;
+                        case "coachEnabled": s.CoachEnabled = v == "1"; break;
                     }
                 }
                 if (s.HotkeyVk <= 0 || s.HotkeyVk > 254) s.HotkeyVk = Keys.RightCtrl;
@@ -95,6 +101,9 @@ namespace Utter
                     "trayHintShown=" + (TrayHintShown ? 1 : 0),
                     "useGpu=" + (UseGpu ? 1 : 0),
                     "gpuFailed=" + (GpuFailed ? 1 : 0),
+                    "coachKey=" + CoachKey,
+                    "coachUrl=" + CoachUrl,
+                    "coachEnabled=" + (CoachEnabled ? 1 : 0),
                 };
                 File.WriteAllLines(Paths.SettingsFile, lines, Encoding.UTF8);
             }

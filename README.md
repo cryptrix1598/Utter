@@ -17,8 +17,10 @@ Speech recognition runs on your PC with [whisper.cpp](https://github.com/ggml-or
 2. Choose your dictation key. Right Ctrl is the default.
 3. Hold the key in any app and talk. Let go to type it. Tap the key instead for hands-free mode, and tap again to finish. Esc cancels.
 
+**Live coach (sales calls):** tap **Right Shift** during a Zoom or Meet call. A clear blue panel opens at the top of the screen. It hears the prospect through your speakers and you through your mic, and after each thing the prospect says it shows what to say back, from the AIOS2 coach and the deal open in AIOS2's Deal Room. It remembers the whole call while it's open; tap Right Shift again (or ×) to close it and forget the call. The panel never takes focus from the call and doesn't show up in screen shares. The first time, paste the key from AIOS2 > Assumptions > Live coach.
+
 The first run downloads the Balanced speech model (60 MB, checked against its SHA-256). After that, everything works offline.
-Transcripts are never written to disk. Uninstall from Windows Settings > Apps, or run `Utter.exe --uninstall`.
+Transcripts are never written to disk (the live coach sends the call so far to your AIOS2 to get suggestions, and keeps it only in memory). Uninstall from Windows Settings > Apps, or run `Utter.exe --uninstall`.
 
 ## Building the app
 
@@ -35,6 +37,8 @@ Tests:
 - `app\test\EngineTest.cs` transcribes `app\test\hello.wav` directly through the engine. Both tests expect the base.en model at `vendor\models\ggml-base.en-q5_1.bin` (download it from [ggerganov/whisper.cpp on Hugging Face](https://huggingface.co/ggerganov/whisper.cpp/tree/main); models aren't in the repo).
 - `app\test\make-accuracy-set.ps1` makes eight spoken test sentences with Windows' built-in voices, and `app\test\AccuracyTest.cs` scores a model on them (word error rate, sentence endings, question marks, time) in clean, noisy and rough audio. `--pack=<cuda zip>,<folder>` runs it on an NVIDIA card through the app's own graphics card loader.
 - `pwsh -STA -File app\test\e2e.ps1` drives the real exe: real keyboard hook, real paste into a test window, with a WAV file standing in for the microphone. It needs its test window to be able to take focus, so run it from a normal terminal rather than from a background process.
+
+GitHub also builds it: every push to `main` that touches `app/` runs `.github/workflows/build.yml` on a Windows machine. Download `Utter.exe` from the run's **Artifacts**.
 
 ## Running the site locally
 

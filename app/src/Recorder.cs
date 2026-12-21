@@ -57,6 +57,9 @@ namespace Utter
         /// <summary>Raised on the capture thread with a 0..1 loudness value for the visualizer.</summary>
         public event Action<float> Level;
 
+        /// <summary>Raised on the capture thread with each raw chunk (used by the live coach).</summary>
+        public event Action<short[], int> Samples;
+
         readonly List<short> _samples = new List<short>(SampleRate * 30);
         Thread _thread;
         volatile bool _stop;
@@ -253,6 +256,8 @@ namespace Utter
             float level = (float)Math.Max(0, Math.Min(1, (db + 55) / 45));
             var h = Level;
             if (h != null) h(level);
+            var sh = Samples;
+            if (sh != null) sh(chunk, n);
         }
 
         /// <summary>Converts to float, trims nothing, and pads so whisper always sees at least ~1.2 s.</summary>

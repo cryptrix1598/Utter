@@ -15,6 +15,9 @@ namespace Utter
         public volatile bool SwallowEscape;   // true while a recording is live
 
         public event Action Pressed, Released, Chord, Escape;
+        /// <summary>Right Shift tapped on its own (not used for a capital letter): toggles the live coach.</summary>
+        public event Action CoachTapped;
+        public volatile bool CoachKeyEnabled = true;
         public event Action<int> Captured;    // next key pressed while capturing (key picker)
 
         readonly Dispatcher _ui;
@@ -24,6 +27,8 @@ namespace Utter
         Native.LowLevelKeyboardProc _proc;    // must stay referenced while hooked
         volatile bool _hotDown, _capture;
         volatile int _swallowUpOf = -1;
+        bool _coachDown, _coachClean;
+        uint _coachAt;
 
         public KeyHook(Dispatcher ui) { _ui = ui; }
 
@@ -85,6 +90,21 @@ namespace Utter
             }
 
             int hot = Hotkey;
+            // Live coach: a clean tap of Right Shift. Shift still works normally for typing.
+            if (CoachKeyEnabled && hot != Keys.RightShift)
+            {
+                if (vk == Keys.RightShift)
+                {
+                    if (down && !_coachDown) { _coachDown = true; _coachClean = true; _coachAt = k.time; }
+                    else if (up && _coachDown)
+                    {
+                        _coachDown = false;
+                        if (_coachClean && unchecked(k.time - _coachAt) < 400) Post(CoachTapped);
+                    }
+                }
+                else if (down && _coachDown) _coachClean = false;
+            }
+
             if (vk == hot)
             {
                 if (down && !_hotDown) { _hotDown = true; Post(Pressed); }

@@ -25,6 +25,8 @@ namespace Utter
         Recorder _rec;
         Overlay _overlay;
         MainWindow _main;
+        CoachWindow _coachWin;
+        CoachSession _coach;
         Forms.NotifyIcon _tray;
         Forms.ToolStripMenuItem _pauseItem;
         DispatcherTimer _watchdog, _retry;
@@ -132,6 +134,8 @@ namespace Utter
             _hook.Chord += () => { if (_state == State.Holding) Cancel(); };
             _hook.Escape += () => { if (_state == State.Holding || _state == State.Locked) Cancel(); };
             _hook.Captured += OnCaptured;
+            _hook.CoachKeyEnabled = _s.CoachEnabled;
+            _hook.CoachTapped += ToggleCoach;
             if (!args.Contains("--snapshot")) _hook.Start();
 
             _watchdog = new DispatcherTimer(DispatcherPriority.Normal, _ui) { Interval = TimeSpan.FromMilliseconds(120) };
@@ -286,6 +290,51 @@ namespace Utter
                 if (_looseChecks >= 3) { _hook.ForceRelease(); Finish(); return; }
             }
             if ((_state == State.Holding || _state == State.Locked) && (DateTime.UtcNow - _pressAt).TotalSeconds > 600) Finish();
+        }
+
+        // ======================================================================== live coach
+
+        /// <summary>Right Shift: open the live coach (hears the call, suggests what to say) or close it and forget the call.</summary>
+        void ToggleCoach()
+        {
+            if (_capturing) return;
+            if (_coachWin == null)
+            {
+                _coachWin = new CoachWindow();
+                _coachWin.Closed += StopCoach;
+                _coachWin.KeySaved += key =>
+                {
+                    _s.CoachKey = key;
+                    _s.Save();
+                    StartCoach();
+                };
+            }
+            if (_coachWin.IsOpen) { StopCoach(); return; }
+            bool needsKey = string.IsNullOrWhiteSpace(_s.CoachKey);
+            _coachWin.Show(needsKey);
+            if (!needsKey) StartCoach();
+        }
+
+        void StartCoach()
+        {
+            if (_coach == null)
+            {
+                _coach = new CoachSession(() => _engine, _s);
+                _coach.Heard += t => _ui.BeginInvoke(new Action(() => { if (_coachWin != null) _coachWin.SetHeard(t); }));
+                _coach.Suggestion += (say, tip) => _ui.BeginInvoke(new Action(() => { if (_coachWin != null) _coachWin.SetSuggestion(say, tip); }));
+                _coach.Status += st => _ui.BeginInvoke(new Action(() => { if (_coachWin != null) _coachWin.SetStatus(st); }));
+            }
+            string err;
+            if (!_coach.Start(out err)) { _coachWin.SetStatus(err ?? "Can't listen to the call"); return; }
+            if (_engine == null) _coachWin.SetStatus("Speech model is still getting ready");
+            Log.Write("coach on");
+        }
+
+        void StopCoach()
+        {
+            if (_coach != null) _coach.Stop();
+            if (_coachWin != null) _coachWin.Hide();
+            Log.Write("coach off");
         }
 
         // ======================================================================== model
@@ -661,6 +710,7 @@ namespace Utter
             CancelDownload();
             if (_gpuCts != null) { _gpuCts.Cancel(); _gpuCts = null; }
             if (_restartTimer != null) _restartTimer.Stop();
+            try { if (_coach != null) _coach.Stop(); } catch { }
             try { if (_engine != null) _engine.Dispose(); } catch { }
             _app.Shutdown();
         }
