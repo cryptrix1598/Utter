@@ -68,12 +68,17 @@
   }
 
   // ------------------------------------------------------------ download buttons
+  const winNext = $('#next').innerHTML;
   document.querySelectorAll('.dl, .nav-dl').forEach((a) => {
     let reset;
     a.addEventListener('click', () => {
       a.dataset.state = 'started';
-      $('#next').classList.add('show');
-      toast('Utter.exe is downloading', 'Open it when it finishes. Setup takes a few seconds.');
+      const mac = 'mac' in a.dataset;
+      const next = $('#next');
+      next.innerHTML = mac ? 'Open <b>Utter-mac.zip</b>, then right-click <b>Utter.app</b> and choose <b>Open</b>. Allow Accessibility and the microphone when asked.' : winNext;
+      next.classList.add('show');
+      if (mac) toast('Utter for Mac is downloading', 'Unzip it, then right-click Utter.app and choose Open.');
+      else toast('Utter.exe is downloading', 'Open it when it finishes. Setup takes a few seconds.');
       clearTimeout(reset);
       reset = setTimeout(() => (a.dataset.state = 'idle'), 4000);
     });
