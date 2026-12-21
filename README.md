@@ -59,3 +59,7 @@ The download button serves `website/downloads/Utter.exe`. When you rebuild the a
 
 - The exe isn't code-signed, so Windows SmartScreen shows "Windows protected your PC" the first time. Click **More info**, then **Run anyway**. Signing the exe with a certificate removes this.
 - Every Windows 10 and 11 PC has .NET Framework 4.8 built in. The app also bundles the Visual C++ runtime it needs.
+
+## Mac
+
+A native Swift version lives in `mac/` (macOS 13+, Apple silicon and Intel). GitHub Actions builds it on every change to `mac/` (workflow "Build Utter for Mac"); download `Utter-mac.zip` from the run, or build locally with `mac/build.sh` (needs Xcode command line tools and cmake). Hold Right Option to dictate; tap Right Shift for the live coach.
