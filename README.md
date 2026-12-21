@@ -30,7 +30,7 @@ Needs Visual Studio 2022 or later (for its C# compiler) and the .NET Framework 4
 pwsh -File app\build.ps1
 ```
 
-This writes `app\dist\Utter.exe` (about 4.2 MB, with the speech engine embedded) and copies it to `website\downloads\Utter.exe`.
+This writes `app\dist\Utter.exe` (about 4.3 MB, with the speech engine embedded) and copies it to `website\downloads\Utter.exe`.
 
 Tests:
 
