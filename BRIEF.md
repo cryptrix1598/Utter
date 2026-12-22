@@ -1,7 +1,7 @@
 # BRIEF.md: Utter website
 
 ## The business
-Utter is free dictation for Windows 10 and 11 and macOS 13+ that runs on the user's own computer (whisper.cpp). Hold Right Ctrl (Right Option on Mac) in any app, talk, let go, and the words are typed at the cursor. No account, no subscription, no cloud. v3.0.0, 4.3 MB, and Accurate/Best run on NVIDIA graphics cards in well under a second.
+Utter is free dictation for Windows 10 and 11 and macOS 13+ that runs on the user's own computer (whisper.cpp). Hold Right Ctrl (Right Option on Mac) in any app, talk, let go, and the words are typed at the cursor. No account, no subscription, no cloud. v3.1.0, 4.3 MB, and Accurate/Best run on NVIDIA graphics cards in well under a second.
 
 ## Audience
 People who type a lot on Windows (email, docs, chat, code) and have seen paid cloud dictation tools. Mostly on a desktop or laptop, often arriving from a link. They need to see, fast: what it does, that it's free and private, and the download button.
