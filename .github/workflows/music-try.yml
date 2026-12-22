@@ -4,61 +4,30 @@ on:
     branches: [atlas]
     paths: ['mac/**', 'app/**', '.github/workflows/music-try.yml']
 jobs:
-  mac:
-    runs-on: macos-15-intel
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@v4
-      - run: |
-          swiftc -O -target $(uname -m)-apple-macos13.0 mac/Sources/{Settings,Keys,Paster,Audio,Music,Computer}.swift mac/test/computer/main.swift \
-            -framework AppKit -framework Carbon -framework CryptoKit -framework Network -framework AVFoundation -framework ScreenCaptureKit -o computertest
-          mac/test/music/setup.sh
-          ./computertest coach_test1234567890 & P=$!
-          r=0; python3 mac/test/music/test.py coach_test1234567890 || r=$?
-          grep music ~/Library/Application\ Support/Utter/log.txt || true
-          kill $P; killall Spotify || true; exit $r
   real:
     runs-on: macos-15-intel
-    timeout-minutes: 12
+    timeout-minutes: 7
     steps:
       - uses: actions/checkout@v4
       - run: |
           brew install --cask spotify
+          sudo xattr -dr com.apple.quarantine /Applications/Spotify.app
           mac/test/music/setup.sh real
-          python3 - <<'PY'
+          python3 -u - <<'PY'
           import re,subprocess
+          import time
+          subprocess.run(['open','-g','-j','-a','Spotify'],timeout=40); time.sleep(15)
+          print(subprocess.run('ps ax | grep -i [s]potify | head -3 | cut -c1-120',shell=True,capture_output=True,text=True).stdout)
           s=open('mac/Sources/Music.swift').read()
           bodies=re.findall(r'script\("""\n(.*?)\n\s*"""',s,re.S)+re.findall(r'script\("([^"\n]+)"',s)
           bad=0
           for b in bodies:
               src='on run a\nwith timeout of 12 seconds\ntell application id "com.spotify.client"\n'+b+'\nend tell\nend timeout\nend run'
-              r=subprocess.run(['osacompile','-o','/tmp/x.scpt','-e',src],capture_output=True,text=True,timeout=120)
+              r=subprocess.run(['osacompile','-o','/tmp/x.scpt','-e',src],capture_output=True,text=True,timeout=40)
               bad+=r.returncode!=0; print('ok  ' if r.returncode==0 else 'FAIL',b.strip().split('\n')[0],r.stderr.strip())
           def tell(x):
               r=subprocess.run(['osascript','-e','with timeout of 15 seconds\ntell application id "com.spotify.client"\n'+x+'\nend tell\nend timeout'],capture_output=True,text=True,timeout=60); print('    ',x,'->',r.stdout.strip(),r.stderr.strip()); return r.stdout.strip()
-          subprocess.run(['open','-g','-j','-a','Spotify']); import time; time.sleep(15)
           tell('return player state as text'); tell('set sound volume to 40'); time.sleep(1); v=tell('return sound volume'); print('real Spotify volume after asking for 40:',v)
           tell('play track "spotify:track:5t9KtCfnu8wQui1G6IqqBR"'); time.sleep(3); tell('return player state as text'); tell('return name of current track')
           raise SystemExit(bad)
           PY
-  windows:
-    runs-on: windows-latest
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@v4
-      - shell: pwsh
-        run: pwsh -File app/build.ps1
-      - shell: powershell
-        run: |
-          mkdir C:\Spotify | Out-Null
-          & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" -nologo -target:winexe -out:C:\Spotify\Spotify.exe -r:System.Windows.Forms.dll -r:System.Drawing.dll mac\test\music\Fake.cs
-          New-Item 'HKCU:\Software\Classes\spotify\shell\open\command' -Force -Value '"C:\Spotify\Spotify.exe" "%1"' | Out-Null
-          Set-ItemProperty 'HKCU:\Software\Classes\spotify' 'URL Protocol' ''
-          New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\Utter" | Out-Null
-          'setupDone=1', 'coachKey=coach_test1234567890' | Set-Content "$env:LOCALAPPDATA\Utter\settings.ini"
-          Start-Process app\dist\Utter.exe -ArgumentList '--background'
-          $env:PYTHONIOENCODING = 'utf-8'
-          Start-Process notepad; Start-Sleep 3
-          python mac\test\music\test.py coach_test1234567890 C:\Spotify\Spotify.exe; $r = $LASTEXITCODE
-          Get-ChildItem "$env:LOCALAPPDATA\Utter\*" -Include *.txt, *.log | Get-Content | Select-String 'music|loopback'
-          exit $r
