@@ -13,6 +13,7 @@ Whatever you do for the Mac app, do for the Windows app too, and the other way a
 | Microphone | `src/Recorder.cs` | `Sources/Audio.swift` |
 | Dictation key, typing | `src/KeyHook.cs`, `src/Keys.cs`, `src/Paster.cs` | `Sources/Keys.swift`, `Sources/Paster.swift` |
 | A.T.L.A.S. using the computer | `src/Computer.cs` | `Sources/Computer.swift` |
+| A.T.L.A.S. playing music in Spotify | `src/Music.cs` | `Sources/Music.swift` |
 | Main window | `src/MainWindow.cs`, `ui/*.xaml` | `Sources/MainView.swift` |
 | Coach timing test | `test/CoachTest.cs` | `test/coach/main.swift` |
 | CI | `.github/workflows/build.yml` | `.github/workflows/mac.yml` |

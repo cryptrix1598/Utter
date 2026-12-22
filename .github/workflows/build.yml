@@ -40,6 +40,22 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: computer-screen, path: screen.png }
+      - name: Let A.T.L.A.S. play music (in a pretend Spotify)
+        shell: powershell
+        run: |
+          mkdir C:\Spotify | Out-Null
+          & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" -nologo -target:winexe -out:C:\Spotify\Spotify.exe -r:System.Windows.Forms.dll -r:System.Drawing.dll mac\test\music\Fake.cs
+          New-Item 'HKCU:\Software\Classes\spotify\shell\open\command' -Force -Value '"C:\Spotify\Spotify.exe" "%1"' | Out-Null
+          Set-ItemProperty 'HKCU:\Software\Classes\spotify' 'URL Protocol' ''
+          'setupDone=1', 'coachKey=coach_test1234567890' | Set-Content "$env:LOCALAPPDATA\Utter\settings.ini"
+          Start-Process app\dist\Utter.exe -ArgumentList '--background'
+          $env:PYTHONIOENCODING = 'utf-8'
+          Start-Process notepad; Start-Sleep 3
+          python mac\test\music\test.py coach_test1234567890 C:\Spotify\Spotify.exe; $r = $LASTEXITCODE
+          Get-ChildItem "$env:LOCALAPPDATA\Utter\*" -Include *.txt, *.log | Get-Content | Select-String 'music|loopback'
+          Stop-Process -Name Utter, Spotify, notepad -Force -ErrorAction SilentlyContinue
+          Remove-Item "$env:LOCALAPPDATA\Utter\settings.ini"
+          exit $r
       - name: Time the live coach
         shell: powershell
         run: |
