@@ -8,25 +8,21 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Launch the shipped app
+      - name: Quarantined launch, then recovery
         run: |
-          sw_vers; uname -m
-          mkdir t && ditto -x -k website/downloads/Utter-mac.zip t
-          codesign -dv --verbose=2 t/Utter.app 2>&1; codesign --verify --deep --strict t/Utter.app && echo SIGOK
-          time open t/Utter.app; echo "open exit $?"
-          for s in 3 15 30; do
-            sleep $s
-            pid=$(pgrep -x Utter || true); echo "=== after +${s}s pid=$pid"
-            [ -n "$pid" ] || break
-            ps -o %cpu,rss,etime,state -p $pid
-            sudo sample $pid 2 -file s$s.txt >/dev/null 2>&1
-            sed -n '/Call graph/,/Total number/p' s$s.txt | head -60
-          done
-          lsappinfo info -only pid,ApplicationType,LSCheckInTime app.utter.mac || true
-          echo "=== log"; cat ~/Library/Application\ Support/Utter/*.log || true
-          ls ~/Library/Logs/DiagnosticReports || true
-          for f in ~/Library/Logs/DiagnosticReports/Utter*; do [ -f "$f" ] && head -c 6000 "$f"; done
-          screencapture -x shot.png || true
+          ditto -x -k website/downloads/Utter-mac.zip t
+          sudo rm -rf /Applications/Utter.app; cp -R t/Utter.app /Applications/
+          xattr -r -w com.apple.quarantine "0083;$(printf %x $(date +%s));Safari;$(uuidgen)" /Applications/Utter.app
+          spctl --status; spctl -a -vv /Applications/Utter.app 2>&1 || true
+          echo "== 1st open"; (open /Applications/Utter.app; echo "exit $?") 2>&1 & sleep 8
+          ps -axo pid,state,etime,comm | grep "[U]tter.app" || echo "no process"
+          screencapture -x blocked.png
+          echo "== 2nd open"; (open /Applications/Utter.app; echo "exit $?") 2>&1 & sleep 8
+          ps -axo pid,state,etime,comm | grep "[U]tter.app" || echo "no process"
+          screencapture -x second.png
+          echo "== recovery"; killall -9 Utter; xattr -cr /Applications/Utter.app; sleep 1; open /Applications/Utter.app; echo "exit $?"; sleep 6
+          ps -axo pid,state,etime,comm | grep "[U]tter.app" || echo "no process"
+          screencapture -x recovered.png
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: launch, path: "*.png" }
