@@ -114,7 +114,8 @@ final class Music {
         // Some languages write 12,5 for 12.5.
         let number = { (i: Int) -> Double in r.count > i ? Double(r[i].replacingOccurrences(of: ",", with: ".")) ?? 0 : 0 }
         var out: [String: Any] = ["running": true, "playing": r[0] == "playing", "volume": full ?? Int(number(1)), "at": number(2)]
-        if r.count > 5 { out["length"] = number(3) / 1000; out["title"] = r[4]; out["artist"] = r[5] }
+        if r.count > 5 { out["length"] = number(3) > 5000 ? number(3) / 1000 : number(3);   // thousandths, whatever its dictionary says
+            out["title"] = r[4]; out["artist"] = r[5] }
         return out
     }
 
@@ -192,24 +193,41 @@ struct Spectrum {
     /// Where each band starts, in steps of 15.6 Hz: 40 Hz up to 7.6 kHz.
     private static let edges: [Int] = {
         var e = [Int]()
-        for i in 0...bands { e.append(max((e.last ?? 0) + 1, Int((40 * pow(190, Double(i) / Double(bands)) / 15.625).rounded()))) }
+        for i in 0...bands {
+            let hz: Double = 40 * pow(190, Double(i) / Double(bands))
+            e.append(max((e.last ?? 0) + 1, Int((hz / 15.625).rounded())))
+        }
         return e
     }()
-    private static let window = (0..<size).map { Float(0.5 - 0.5 * cos(2 * Double.pi * Double($0) / Double(size))) }
+    private static let window: [Float] = {
+        var w = [Float](repeating: 0, count: size)
+        for i in 0..<size {
+            let turn: Double = 2 * Double.pi * Double(i) / Double(size)
+            w[i] = Float(0.5 - 0.5 * cos(turn))
+        }
+        return w
+    }()
     private var buf: [Float] = []
 
     mutating func feed(_ s: [Float]) -> [[Int]] {
         buf += s
         var out: [[Int]] = []
         while buf.count >= Spectrum.size {
-            var re = zip(buf, Spectrum.window).map { $0 * $1 }
-            var im = [Float](repeating: 0, count: Spectrum.size)
+            var re = [Float](repeating: 0, count: Spectrum.size)
+            var im = re
+            for i in 0..<Spectrum.size { re[i] = buf[i] * Spectrum.window[i] }
             Spectrum.fft(&re, &im)
-            out.append((0..<Spectrum.bands).map { b in
+            var reading = [Int](repeating: 0, count: Spectrum.bands)
+            for b in 0..<Spectrum.bands {
                 var p: Float = 0
-                for k in Spectrum.edges[b]..<Spectrum.edges[b + 1] { p += re[k] * re[k] + im[k] * im[k] }
-                return Int((p.squareRoot() * 4000 / Float(Spectrum.size)).rounded())
-            })
+                for k in Spectrum.edges[b]..<Spectrum.edges[b + 1] {
+                    let r = re[k], i = im[k]
+                    p += r * r + i * i
+                }
+                let loud: Float = p.squareRoot() * 4000 / Float(Spectrum.size)
+                reading[b] = Int(loud.rounded())
+            }
+            out.append(reading)
             buf.removeFirst(Spectrum.hop)
         }
         return out
