@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Net;
@@ -22,22 +23,26 @@ namespace Utter
         const int MaxSamples = Rate * 20;
         const int MinSpeech = Rate * 450 / 1000;
 
-        readonly int _pauseFrames;
+        readonly int _pauseFrames, _draftFrames;
         readonly List<float> _seg = new List<float>(Rate * 10);
         readonly Queue<float> _pre = new Queue<float>(PreRoll);
         readonly float[] _frame = new float[Frame];
         int _fill, _silent, _voiced;
-        bool _inSpeech;
+        bool _inSpeech, _drafted;
         double _floor = 0.004;
 
         /// <summary>Raised with a finished sentence: 16 kHz samples and its loudest frame (RMS).</summary>
         public event Action<float[], float> Sentence;
+        /// <summary>A short pause: they may be done. Raised before Sentence, with the same speech.</summary>
+        public event Action<float[], float> Draft;
+        /// <summary>They weren't done: the last draft is out of date.</summary>
+        public event Action Resumed;
 
         /// <summary>RMS of the latest frame, for telling echo from real speech.</summary>
         public volatile float Level;
         public bool Speaking { get { return _inSpeech; } }
 
-        public Segmenter(int pauseMs) { _pauseFrames = Math.Max(5, pauseMs / 30); }
+        public Segmenter(int pauseMs, int draftMs = 0) { _pauseFrames = Math.Max(5, pauseMs / 30); _draftFrames = draftMs / 30; }
 
         float _peak;
 
@@ -68,12 +73,22 @@ namespace Utter
                 _seg.Clear();
                 _seg.AddRange(_pre);
                 _pre.Clear();
-                _silent = 0; _voiced = 0; _peak = 0;
+                _silent = 0; _voiced = 0; _peak = 0; _drafted = false;
             }
             _seg.AddRange(_frame);
             if (rms > _peak) _peak = rms;
-            if (voiced) { _voiced += Frame; _silent = 0; }
+            if (voiced)
+            {
+                _voiced += Frame; _silent = 0;
+                if (_drafted) { _drafted = false; var h = Resumed; if (h != null) h(); }
+            }
             else _silent++;
+            if (_draftFrames > 0 && _silent == _draftFrames && _voiced >= MinSpeech)
+            {
+                _drafted = true;
+                var h = Draft;
+                if (h != null) h(_seg.ToArray(), _peak);
+            }
             if (_silent >= _pauseFrames || _seg.Count >= MaxSamples) Close();
         }
 
@@ -87,7 +102,7 @@ namespace Utter
             if (h != null) h(pcm, _peak);
         }
 
-        public void Reset() { _seg.Clear(); _pre.Clear(); _inSpeech = false; _fill = 0; }
+        public void Reset() { _seg.Clear(); _pre.Clear(); _inSpeech = false; _drafted = false; _fill = 0; }
     }
 
     /// <summary>One line of the call, kept in memory only.</summary>
@@ -98,8 +113,13 @@ namespace Utter
     }
 
     /// <summary>
-    /// A live-coached call: hears both sides, transcribes each sentence, keeps the whole call in
-    /// memory (never on disk) and asks AIOS2 what to say after every sentence from the prospect.
+    /// A live-coached call: hears both sides, keeps the whole call in memory (never on disk)
+    /// and asks AIOS2 what to say every time the prospect pauses.
+    ///
+    /// Speed matters more than anything here, so nothing waits its turn: the first short pause
+    /// already transcribes and asks, and the answer shows as it's written. If the prospect was
+    /// only taking a breath, the next pause asks again with everything they said.
+    /// The Mac app's Coach.swift works the same way; change them together.
     /// </summary>
     internal sealed class CoachSession
     {
@@ -107,66 +127,76 @@ namespace Utter
         readonly Settings _s;
         readonly Loopback _them = new Loopback();
         readonly Recorder _me = new Recorder();
-        readonly Segmenter _themSeg = new Segmenter(750);
+        readonly Segmenter _themSeg = new Segmenter(750, 270);
         readonly Segmenter _meSeg = new Segmenter(900);
         readonly BlockingCollection<Job> _jobs = new BlockingCollection<Job>();
+        readonly object _sync = new object();   // guards everything below
         readonly List<CallLine> _lines = new List<CallLine>();
-        readonly object _sync = new object();
-        Thread _worker;
+        Turn _turn;
+        CoachRequest _asking;
         volatile bool _running;
-        int _askEpoch, _askRunning;
-        bool _askAgain;
+        volatile int _epoch;   // one per call, so nothing from an old call lands in a new one
         long _themLoudUntil;   // ticks: the speakers were playing speech until then (echo guard)
 
         /// <summary>UI events, raised on worker threads.</summary>
-        public event Action<string> Heard;                     // a prospect sentence
-        public event Action<string, string> Suggestion;        // say, tip
+        public event Action<string> Heard;                     // what the prospect just said
+        public event Action<string, string> Suggestion;        // say, tip; grows as it's written
         public event Action<string> Status;                    // "Listening", "Thinking", errors
 
-        sealed class Job { public string Who; public float[] Pcm; public float Peak; }
+        /// <summary>Speech to transcribe. Done gets the text, or null when it wasn't speech.</summary>
+        sealed class Job { public int Epoch; public float[] Pcm; public float Peak; public Action<string> Done; }
+
+        /// <summary>What the prospect is saying right now.</summary>
+        sealed class Turn { public string Text; public bool Current = true, Closed; public readonly Stopwatch Since = Stopwatch.StartNew(); }
 
         public CoachSession(Func<WhisperEngine> engine, Settings s)
         {
             _engine = engine;
             _s = s;
-            _them.Samples += pcm =>
-            {
-                _themSeg.Feed(pcm);
-                if (_themSeg.Level > 0.012) Interlocked.Exchange(ref _themLoudUntil, DateTime.UtcNow.AddMilliseconds(400).Ticks);
-            };
+            _them.Samples += Hear;
             _me.Samples += (chunk, n) =>
             {
                 var f = new float[n];
                 for (int i = 0; i < n; i++) f[i] = chunk[i] / 32768f;
                 _meSeg.Feed(f);
             };
-            _themSeg.Sentence += (pcm, peak) => Enqueue("them", pcm, peak);
+            _themSeg.Draft += Paused;
+            _themSeg.Resumed += () => { lock (_sync) { if (_turn != null) _turn.Current = false; _turn = null; } };
+            _themSeg.Sentence += Finished;
             _meSeg.Sentence += (pcm, peak) =>
             {
                 // With speakers instead of headphones the mic also hears the prospect: skip what overlaps them.
                 if (DateTime.UtcNow.Ticks < Interlocked.Read(ref _themLoudUntil) || _themSeg.Speaking) return;
-                Enqueue("me", pcm, peak);
+                Transcribe(pcm, peak, text => { if (text != null) Add("me", text); });
             };
+        }
+
+        /// <summary>The prospect's side of the call, 16 kHz mono.</summary>
+        internal void Hear(float[] pcm)
+        {
+            _themSeg.Feed(pcm);
+            if (_themSeg.Level > 0.012) Interlocked.Exchange(ref _themLoudUntil, DateTime.UtcNow.AddMilliseconds(400).Ticks);
         }
 
         public bool Running { get { return _running; } }
 
-        public bool Start(out string error)
+        public bool Start(out string error, bool listen = true)
         {
             error = null;
             if (_running) return true;
-            lock (_sync) _lines.Clear();
+            lock (_sync) { _lines.Clear(); _turn = null; }
             _themSeg.Reset(); _meSeg.Reset();
-            if (!_them.Start(out error)) return false;
-            string micErr;
-            if (!_me.Start(_s.Microphone, out micErr))
-            {
-                // Still useful without the mic: it hears the prospect, just not you.
-                Log.Write("coach mic: " + micErr);
-            }
+            int epoch = ++_epoch;
             _running = true;
-            _worker = new Thread(Work) { IsBackground = true, Name = "Utter coach" };
-            _worker.Start();
+            if (listen)
+            {
+                if (!_them.Start(out error)) { _running = false; return false; }
+                string micErr;
+                // Still useful without the mic: it hears the prospect, just not you.
+                if (!_me.Start(_s.Microphone, out micErr)) Log.Write("coach mic: " + micErr);
+            }
+            new Thread(() => Work(epoch)) { IsBackground = true, Name = "Utter coach" }.Start();
+            new Thread(() => KeepWarm(epoch)) { IsBackground = true, Name = "Utter coach warm" }.Start();
             Raise(Status, "Listening");
             return true;
         }
@@ -176,26 +206,87 @@ namespace Utter
         {
             if (!_running) return;
             _running = false;
-            _askEpoch++;
+            _epoch++;
             _them.Stop();
             _me.Stop();
             Job dropped;
             while (_jobs.TryTake(out dropped)) { }
-            lock (_sync) _lines.Clear();
+            lock (_sync)
+            {
+                if (_asking != null) _asking.Cancel();
+                _asking = null; _turn = null; _lines.Clear();
+            }
         }
 
-        void Enqueue(string who, float[] pcm, float peak)
+        bool Live(int epoch) { return _running && epoch == _epoch; }
+
+        /// <summary>Keeps connections open and AIOS2 awake, so the first question isn't the slow one.</summary>
+        void KeepWarm(int epoch)
+        {
+            for (int i = 0; Live(epoch); i++)
+            {
+                if (i % 50 == 0) CoachClient.Warm(_s.CoachUrl, _s.CoachKey);   // every 25 s
+                Thread.Sleep(500);
+            }
+        }
+
+        void Paused(float[] pcm, float peak)
+        {
+            var t = new Turn();
+            lock (_sync) _turn = t;
+            Transcribe(pcm, peak, text =>
+            {
+                lock (_sync)
+                {
+                    // Moved on, unless the turn ended meanwhile: then it still belongs in the call.
+                    if (!t.Current || text == null) { t.Current = false; return; }
+                    t.Text = text;
+                    var call = new List<CallLine>(_lines) { new CallLine { Who = "them", Text = text } };
+                    if (t.Closed) Add("them", text);
+                    Ask(call, text, t.Since);
+                }
+            });
+        }
+
+        void Finished(float[] pcm, float peak)
+        {
+            lock (_sync)
+            {
+                var t = _turn;
+                if (t != null)   // the pause already did the work
+                {
+                    t.Closed = true; _turn = null;
+                    if (t.Text != null) Add("them", t.Text);
+                    return;
+                }
+            }
+            var since = Stopwatch.StartNew();   // 20 s without a pause
+            Transcribe(pcm, peak, text =>
+            {
+                if (text == null) return;
+                lock (_sync) { Add("them", text); Ask(new List<CallLine>(_lines), text, since); }
+            });
+        }
+
+        void Add(string who, string text)
         {
             if (!_running) return;
-            _jobs.Add(new Job { Who = who, Pcm = pcm, Peak = peak });
+            lock (_sync) _lines.Add(new CallLine { Who = who, Text = text });
+            Log.Write("coach line " + who + " " + text.Length + " chars");
         }
 
-        void Work()
+        void Transcribe(float[] pcm, float peak, Action<string> done)
         {
-            while (_running)
+            if (_running) _jobs.Add(new Job { Epoch = _epoch, Pcm = pcm, Peak = peak, Done = done });
+        }
+
+        /// <summary>Transcribes one at a time, in order.</summary>
+        void Work(int epoch)
+        {
+            while (Live(epoch))
             {
                 Job job;
-                if (!_jobs.TryTake(out job, 200)) continue;
+                if (!_jobs.TryTake(out job, 200) || job.Epoch != epoch) continue;
                 var engine = _engine();
                 if (engine == null) { Raise(Status, "Speech model is still getting ready"); continue; }
                 string text;
@@ -206,14 +297,7 @@ namespace Utter
                     text = engine.Transcribe(pcm).Trim();
                 }
                 catch (Exception ex) { Log.Write("coach transcribe: " + ex.Message); continue; }
-                if (!_running || IsNoise(text, job.Peak)) continue;
-                lock (_sync) _lines.Add(new CallLine { Who = job.Who, Text = text });
-                Log.Write("coach line " + job.Who + " " + text.Length + " chars");
-                if (job.Who == "them")
-                {
-                    Raise(Heard, text);
-                    Ask();
-                }
+                if (Live(epoch)) job.Done(IsNoise(text, job.Peak) ? null : text);
             }
         }
 
@@ -225,37 +309,39 @@ namespace Utter
             return false;
         }
 
-        /// <summary>Asks for a suggestion; if one is already on its way, asks once more when it lands.</summary>
-        void Ask()
+        /// <summary>The newest question wins: an older answer still on its way is dropped.</summary>
+        void Ask(List<CallLine> call, string text, Stopwatch since)
         {
-            if (Interlocked.CompareExchange(ref _askRunning, 1, 0) != 0) { _askAgain = true; return; }
-            int epoch = _askEpoch;
-            List<CallLine> snapshot;
-            lock (_sync) snapshot = new List<CallLine>(_lines);
-            Raise(Status, "Thinking");
-            Task.Run(() =>
+            int epoch = _epoch;
+            long textMs = since.ElapsedMilliseconds;
+            var req = new CoachRequest();
+            lock (_sync)
             {
+                if (_asking != null) _asking.Cancel();
+                _asking = req;
+                Raise(Heard, text);
+                Raise(Status, "Thinking");
+            }
+            Task.Factory.StartNew(() =>
+            {
+                long first = -1;
+                // Checked and shown under the lock, so an outdated answer can't land on top of a newer one.
+                Func<Action, bool> show = act => { lock (_sync) { if (_asking != req || !Live(epoch)) return false; act(); return true; } };
                 try
                 {
-                    string say, tip;
-                    CoachClient.Ask(_s.CoachUrl, _s.CoachKey, snapshot, out say, out tip);
-                    if (_running && epoch == _askEpoch)
+                    req.Ask(_s.CoachUrl, _s.CoachKey, call, (say, tip) =>
                     {
-                        Raise(Suggestion, say, tip);
-                        Raise(Status, "Listening");
-                    }
+                        if (first < 0) first = since.ElapsedMilliseconds;
+                        show(() => Raise(Suggestion, say, tip));
+                    });
+                    if (show(() => Raise(Status, "Listening")))
+                        Log.Write("coach timing: text " + textMs + " ms, first words " + (first - textMs) + " ms, whole answer " + (since.ElapsedMilliseconds - textMs) + " ms");
                 }
                 catch (Exception ex)
                 {
-                    Log.Write("coach ask: " + ex.Message);
-                    if (_running && epoch == _askEpoch) Raise(Status, ex is CoachException ? ex.Message : "Couldn’t reach AIOS2");
+                    if (show(() => Raise(Status, ex is CoachException ? ex.Message : "Couldn’t reach AIOS2"))) Log.Write("coach ask: " + ex.Message);
                 }
-                finally
-                {
-                    Interlocked.Exchange(ref _askRunning, 0);
-                    if (_askAgain && _running) { _askAgain = false; Ask(); }
-                }
-            });
+            }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
         }
 
         static void Raise(Action<string> h, string a) { if (h != null) h(a); }
@@ -267,15 +353,26 @@ namespace Utter
         public CoachException(string message) : base(message) { }
     }
 
-    /// <summary>Talks to AIOS2's /api/coach/live.</summary>
-    internal static class CoachClient
+    /// <summary>One question to AIOS2, which can be dropped partway.</summary>
+    internal sealed class CoachRequest
     {
-        public const string DefaultUrl = "https://aios2-cloud.vercel.app";
+        readonly object _sync = new object();
+        HttpWebRequest _req;
+        bool _cancelled;
 
-        public static void Ask(string baseUrl, string key, List<CallLine> lines, out string say, out string tip)
+        public void Cancel()
+        {
+            HttpWebRequest r;
+            lock (_sync) { _cancelled = true; r = _req; }
+            // Aborting can block briefly, and this is called from the thread that listens.
+            if (r != null) ThreadPool.QueueUserWorkItem(_ => { try { r.Abort(); } catch { } });
+        }
+
+        /// <summary>Asks what to say. onText gets the answer so far each time AIOS2 writes more.</summary>
+        public void Ask(string baseUrl, string key, List<CallLine> lines, Action<string, string> onText)
         {
             if (string.IsNullOrWhiteSpace(key)) throw new CoachException("Add your AIOS2 coach key");
-            var sb = new StringBuilder("{\"transcript\":[");
+            var sb = new StringBuilder("{\"stream\":true,\"transcript\":[");
             int start = Math.Max(0, lines.Count - 600);
             for (int i = start; i < lines.Count; i++)
             {
@@ -286,6 +383,42 @@ namespace Utter
             }
             sb.Append("]}");
 
+            var req = CoachClient.Request(baseUrl, key);
+            lock (_sync) { if (_cancelled) return; _req = req; }
+            HttpWebResponse res;
+            try { CoachClient.Send(req, sb.ToString()); res = (HttpWebResponse)req.GetResponse(); }
+            catch (WebException ex) { res = ex.Response as HttpWebResponse; if (res == null) throw; }
+
+            using (res)
+            using (var r = new StreamReader(res.GetResponseStream(), Encoding.UTF8))
+            {
+                int status = (int)res.StatusCode;
+                bool said = false;
+                string line;
+                while ((line = r.ReadLine()) != null)   // one JSON object per line
+                {
+                    var o = Json.Parse(line) as Dictionary<string, object>;
+                    if (o == null) continue;
+                    object v;
+                    if (o.TryGetValue("error", out v) && v is string)
+                        throw new CoachException(status == 401 ? "Wrong coach key · copy it again from AIOS2" : (string)v);
+                    var d = o.TryGetValue("data", out v) && v is Dictionary<string, object> ? (Dictionary<string, object>)v : o;
+                    string say = d.TryGetValue("say", out v) ? v as string : null;
+                    string tip = d.TryGetValue("tip", out v) ? v as string : null;
+                    if (!string.IsNullOrWhiteSpace(say)) { said = true; onText(say, tip ?? ""); }
+                }
+                if (!said) throw new CoachException("AIOS2 error " + status);
+            }
+        }
+    }
+
+    /// <summary>Connects to AIOS2's /api/coach/live.</summary>
+    internal static class CoachClient
+    {
+        public const string DefaultUrl = "https://aios2-cloud.vercel.app";
+
+        public static HttpWebRequest Request(string baseUrl, string key)
+        {
             var url = (string.IsNullOrWhiteSpace(baseUrl) ? DefaultUrl : baseUrl.Trim().TrimEnd('/')) + "/api/coach/live";
             var req = (HttpWebRequest)WebRequest.Create(url);
             req.Method = "POST";
@@ -293,38 +426,36 @@ namespace Utter
             req.Headers["x-coach-key"] = key.Trim();
             req.Timeout = 25000;
             req.ReadWriteTimeout = 25000;
-            var body = Encoding.UTF8.GetBytes(sb.ToString());
+            // .NET's defaults cost time here: an extra round trip before each body, and only two connections.
+            req.ServicePoint.Expect100Continue = false;
+            req.ServicePoint.UseNagleAlgorithm = false;
+            req.ServicePoint.ConnectionLimit = 8;
+            return req;
+        }
+
+        public static void Send(HttpWebRequest req, string json)
+        {
+            var body = Encoding.UTF8.GetBytes(json);
+            req.ContentLength = body.Length;
             using (var s = req.GetRequestStream()) s.Write(body, 0, body.Length);
+        }
 
-            string text;
-            int status;
-            try
-            {
-                using (var res = (HttpWebResponse)req.GetResponse())
-                using (var r = new StreamReader(res.GetResponseStream(), Encoding.UTF8)) { text = r.ReadToEnd(); status = (int)res.StatusCode; }
-            }
-            catch (WebException ex)
-            {
-                var res = ex.Response as HttpWebResponse;
-                if (res == null) throw;
-                using (var r = new StreamReader(res.GetResponseStream(), Encoding.UTF8)) text = r.ReadToEnd();
-                status = (int)res.StatusCode;
-            }
-
-            var obj = Json.Parse(text) as Dictionary<string, object>;
-            if (obj == null) throw new CoachException("AIOS2 sent something unexpected (" + status + ")");
-            object okv;
-            if (!obj.TryGetValue("ok", out okv) || !(okv is bool) || !(bool)okv)
-            {
-                object err;
-                obj.TryGetValue("error", out err);
-                throw new CoachException(status == 401 ? "Wrong coach key · copy it again from AIOS2" : (err as string) ?? "AIOS2 error " + status);
-            }
-            var data = obj["data"] as Dictionary<string, object>;
-            object sv, tv;
-            say = data != null && data.TryGetValue("say", out sv) ? sv as string : null;
-            tip = data != null && data.TryGetValue("tip", out tv) ? (tv as string ?? "") : "";
-            if (string.IsNullOrWhiteSpace(say)) throw new CoachException("The coach had nothing to say");
+        /// <summary>Two at once: dropping an outdated answer closes its connection, so the next question needs a spare.</summary>
+        public static void Warm(string baseUrl, string key)
+        {
+            if (string.IsNullOrWhiteSpace(key)) return;
+            for (int i = 0; i < 2; i++)
+                ThreadPool.QueueUserWorkItem(_ =>
+                {
+                    try
+                    {
+                        var req = Request(baseUrl, key);
+                        Send(req, "{\"warm\":true}");
+                        using (var res = req.GetResponse())
+                        using (var r = new StreamReader(res.GetResponseStream())) r.ReadToEnd();
+                    }
+                    catch (Exception ex) { Log.Write("coach warm: " + ex.Message); }
+                });
         }
     }
 

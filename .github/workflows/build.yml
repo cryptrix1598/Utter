@@ -4,8 +4,7 @@ name: Build Utter.exe
 # made without a PC. Download it from the run's "Artifacts" section.
 on:
   push:
-    branches: [main]
-    paths: ['app/**', 'vendor/**', '.github/workflows/build.yml']
+    paths: ['app/**', 'vendor/**', 'mac/test/coach/server.py', '.github/workflows/build.yml']
   workflow_dispatch:
 
 jobs:
@@ -21,3 +20,35 @@ jobs:
           name: Utter-exe
           path: app/dist/Utter.exe
           retention-days: 30
+      - name: Time the live coach
+        shell: powershell
+        run: |
+          cd app
+          $n = "build\natives"
+          curl.exe -sLo base.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en-q5_1.bin
+          Add-Type -AssemblyName System.Speech
+          $fmt = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(16000, 'Sixteen', 'Mono')
+          $q = 'What happens if nobody shows up to the meetings?', 'So we already get referrals, <break time="450ms"/> why would I need to pay you for this?', 'How much is it a month?'
+          for ($i = 0; $i -lt 3; $i++) {
+            $s = New-Object System.Speech.Synthesis.SpeechSynthesizer
+            $s.SetOutputToWaveFile("$PWD\q$($i + 1).wav", $fmt)
+            $s.SpeakSsml("<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='en-US'>$($q[$i])</speak>"); $s.Dispose()
+          }
+          $csc = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -prerelease -products * -find 'MSBuild\**\Bin\Roslyn\csc.exe' | Select-Object -First 1
+          $ref = "${env:ProgramFiles(x86)}\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.8"
+          $refs = 'mscorlib','System','System.Core','System.Xaml','WindowsBase','PresentationCore','PresentationFramework','System.Windows.Forms','System.Drawing','System.IO.Compression','System.IO.Compression.FileSystem' | ForEach-Object { "-r:$ref\$_.dll" }
+          & $csc -noconfig -nostdlib -nologo -langversion:latest -platform:x64 -optimize '-nowarn:649,169,414,1701' @refs -target:exe -main:Utter.CoachTest "-out:$n\CoachTest.exe" (Get-ChildItem src\*.cs).FullName test\CoachTest.cs
+          $srv = Start-Process python -ArgumentList '..\mac\test\coach\server.py' -RedirectStandardOutput server.txt -NoNewWindow -PassThru
+          Start-Sleep 2
+          & "$n\CoachTest.exe" base.bin q1.wav=meetings q2.wav=this q3.wav=month; $r = $LASTEXITCODE
+          Stop-Process $srv.Id
+          '--- asked'; Get-Content server.txt
+          Select-String -Path "$env:LOCALAPPDATA\Utter\*.txt", "$env:LOCALAPPDATA\Utter\*.log" -Pattern 'coach (timing|ask|warm|transcribe)|engine ready' | ForEach-Object Line
+          exit $r
+      - name: Open the built app
+        shell: powershell
+        run: |
+          Start-Process app\dist\Utter.exe; Start-Sleep 12
+          $p = Get-Process Utter -ErrorAction SilentlyContinue
+          if (-not $p) { 'Utter did not stay open'; exit 1 }
+          $p | ForEach-Object { "APP OPEN $($_.Path) responding=$($_.Responding) version=$($_.FileVersion)" }

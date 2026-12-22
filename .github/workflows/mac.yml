@@ -33,7 +33,7 @@ jobs:
       - name: Time the live coach
         run: |
           cd mac; B=build
-          curl -sLo base.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin
+          curl -sLo base.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en-q5_1.bin
           say -o q1.wav --data-format=LEI16@16000 "What happens if nobody shows up to the meetings?"
           say -o q2.wav --data-format=LEI16@16000 "So we already get referrals, [[slnc 450]] why would I need to pay you for this?"
           say -o q3.wav --data-format=LEI16@16000 "How much is it a month?"
@@ -41,9 +41,10 @@ jobs:
             Sources/{Settings,Keys,Paster,Audio,Whisper,Coach}.swift test/coach/main.swift $(find $B/wbuild -name '*.a') \
             -framework AppKit -framework SwiftUI -framework AVFoundation -framework ScreenCaptureKit -framework Accelerate -framework Metal -framework MetalKit -framework Carbon -lc++ -o coachtest
           python3 test/coach/server.py > server.txt & sleep 1
-          ./coachtest base.bin q1.wav q2.wav q3.wav 2>/dev/null; echo "--- asked"; cat server.txt
-          grep "coach timing" ~/Library/Application\ Support/Utter/log.txt
+          r=0; ./coachtest base.bin q1.wav=meetings q2.wav=this q3.wav=month 2>/dev/null || r=$?; echo "--- asked"; cat server.txt
+          grep "coach timing" ~/Library/Application\ Support/Utter/log.txt || true
           defaults delete coachtest 2>/dev/null || true
+          exit $r
       - name: Launch it and paste a coach key
         if: always()
         run: |

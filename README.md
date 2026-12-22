@@ -9,6 +9,7 @@ Speech recognition runs on your own computer with [whisper.cpp](https://github.c
 | --- | --- |
 | `website/` | The download site. Static files, no build step. `downloads/Utter.exe` is the app. |
 | `app/` | The Windows app (C#, .NET Framework 4.8, WPF). |
+| `mac/` | The Mac app (Swift, SwiftUI). It does what the Windows app does; change them together. |
 | `vendor/` | whisper.cpp b5907 Windows x64 binaries (zipped; the build unpacks them). |
 
 ## Using the app

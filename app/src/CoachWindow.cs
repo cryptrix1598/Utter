@@ -160,7 +160,7 @@ namespace Utter
         void SaveKey()
         {
             string k = (_keyBox.Text ?? "").Trim();
-            if (k.Length < 10) { SetStatus("That doesn’t look like a key"); return; }
+            if (!k.StartsWith("coach_", StringComparison.Ordinal) || k.Length < 10) { SetStatus("That doesn’t look like a key"); return; }
             _setup.Visibility = Visibility.Collapsed;
             _live.Visibility = Visibility.Visible;
             SetNoActivate(true);
