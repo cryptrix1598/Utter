@@ -12,6 +12,12 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            mac/build/whisper.cpp
+            mac/build/wbuild
+          key: whisper-${{ hashFiles('mac/build.sh') }}
       - name: Build
         run: mac/build.sh
       - name: Time the live coach
@@ -22,13 +28,14 @@ jobs:
           say -o q2.wav --data-format=LEI16@16000 "So we already get referrals, [[slnc 450]] why would I need to pay you for this?"
           say -o q3.wav --data-format=LEI16@16000 "How much is it a month?"
           swiftc -O -target arm64-apple-macos13.0 -import-objc-header Sources/Bridging.h -I $B/whisper.cpp/include -I $B/whisper.cpp/ggml/include \
-            Sources/{Settings,Keys,Audio,Whisper,Coach}.swift test/coach/main.swift $(find $B/wbuild -name '*.a') \
+            Sources/{Settings,Keys,Paster,Audio,Whisper,Coach}.swift test/coach/main.swift $(find $B/wbuild -name '*.a') \
             -framework AppKit -framework SwiftUI -framework AVFoundation -framework ScreenCaptureKit -framework Accelerate -framework Metal -framework MetalKit -framework Carbon -lc++ -o coachtest
           python3 test/coach/server.py > server.txt & sleep 1
           ./coachtest base.bin q1.wav q2.wav q3.wav 2>/dev/null; echo "--- asked"; cat server.txt
           grep "coach timing" ~/Library/Application\ Support/Utter/log.txt
           defaults delete coachtest 2>/dev/null || true
       - name: Launch it and paste a coach key
+        if: always()
         run: |
           cp -R mac/dist/Utter.app /Applications/
           swiftc mac/test/click.swift -o click
