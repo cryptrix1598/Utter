@@ -2,7 +2,7 @@
 
 usage: drive.py KEY        (Utter, or mac/test/computer/main.swift, must be running with that coach key)
 """
-import ctypes, hashlib, hmac, http.client, http.server, json, subprocess, sys, threading, time
+import ctypes, hashlib, hmac, http.client, http.server, json, socketserver, subprocess, sys, threading, time
 
 KEY, SITE, MAC = sys.argv[1], 'https://aios2-cloud.vercel.app', sys.platform == 'darwin'
 TOKEN = hmac.new(KEY.encode(), b'atlas-computer-v1', hashlib.sha256).hexdigest()
@@ -118,8 +118,8 @@ ok('terminals are off limits', do('open', app='Terminal' if MAC else 'PowerShell
 ok('so are odd links', do('open', url='file:///etc/hosts')['ok'] is False)
 ok('says so when an app is missing', 'no app' in do('open', app='zzgarbage').get('error', ''))
 
-threading.Thread(target=http.server.HTTPServer(('127.0.0.1', 8123), Page).serve_forever, daemon=True).start()
-do('open', url='http://127.0.0.1:8123/')
+threading.Thread(target=socketserver.ThreadingTCPServer(('127.0.0.1', 8123), Page).serve_forever, daemon=True).start()
+do('open', url='http://127.0.0.1:8123/')   # served without HTTPServer, whose name lookup makes macOS ask about the local network
 view = look(lambda v: find(v, 'button', name='press me'), 12)
 b = find(view, 'button', name='press me')
 ok('reads a web page', b is not None, view.get('title'))

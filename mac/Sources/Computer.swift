@@ -172,8 +172,10 @@ final class ComputerControl {
 
     private static let offLimits = ["com.apple.terminal", "com.googlecode.iterm2", "dev.warp.warp", "com.mitchellh.ghostty", "net.kovidgoyal.kitty", "org.alacritty", "io.alacritty", "co.zeit.hyper",
                                     "com.apple.keychainaccess", "com.apple.passwords", "com.1password", "com.agilebits.onepassword", "com.bitwarden", "com.lastpass", "com.dashlane", "com.apple.scripteditor", "com.apple.automator"]
+    private static let prompts = ["com.apple.usernotificationcenter", "com.apple.securityagent", "com.apple.localauthentication", "com.apple.loginwindow"]
     private func allowed(_ bundle: String?) throws {
         let id = (bundle ?? "").lowercased()
+        if ComputerControl.prompts.contains(where: { id.hasPrefix($0) }) { throw Fail(text: "Your Mac is asking for permission or a password. Only its owner can answer that.") }
         if ComputerControl.offLimits.contains(where: { id.hasPrefix($0) }) { throw Fail(text: "That app is off limits: terminals, script editors and password managers are yours alone.") }
     }
 

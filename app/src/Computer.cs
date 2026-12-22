@@ -215,8 +215,10 @@ namespace Utter
             "cmd", "powershell", "powershell_ise", "pwsh", "windowsterminal", "openconsole", "conhost", "wsl", "wslhost", "ubuntu", "mintty", "git-bash", "alacritty", "wezterm-gui", "hyper", "warp", "putty",
             "regedit", "mmc", "wscript", "cscript", "mshta", "1password", "bitwarden", "keepass", "keepassxc", "lastpass", "dashlane",
         };
+        static readonly string[] Prompts = { "consent", "credentialuibroker", "logonui", "lockapp" };
         static void Allowed(string process)
         {
+            if (Prompts.Contains((process ?? "").ToLowerInvariant())) throw new Fail("Windows is asking for permission or a password. Only its owner can answer that.");
             if (OffLimits.Contains((process ?? "").ToLowerInvariant())) throw new Fail("That app is off limits: terminals, script editors and password managers are yours alone.");
         }
 
