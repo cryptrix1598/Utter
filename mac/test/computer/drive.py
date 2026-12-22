@@ -134,8 +134,18 @@ if b:
     p = find(do('see'), 'password box')
     ok('sees the password box, not what is in it', p is not None and p.get('value') == '(hidden)', p)
     if p:
-        do('click', i=p['i'])
+        r = do('click', i=p['i'])
+        if MAC:
+            # Esc can't be seen while a password box has the keyboard, so the job has to end right there.
+            time.sleep(.5)
+            r = r if r.get('stopped') else do('see')
+            ok('hands over at a password box', r.get('stopped') is True, r)
+            ok('and will not start again on one', do('begin')['ok'] is False)
         ok('will not type a password', do('type', text='hunter2')['ok'] is False)
+        if MAC:
+            subprocess.run(['open', '-a', 'TextEdit'])
+            time.sleep(2)
+            ok('carries on once it is gone', do('begin')['ok'])
 
 human_esc()
 r = do('see')

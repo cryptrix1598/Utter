@@ -136,6 +136,7 @@ final class ComputerControl {
         switch what {
         case "begin":
             guard AXIsProcessTrusted() else { throw Fail(text: "Allow Utter in System Settings, Privacy & Security, Accessibility.") }
+            guard !IsSecureEventInputEnabled() else { throw Fail(text: ComputerControl.secret, stopped: true) }
             stopped = false; working = true; shown = .distantPast
             tell()
             return [:]
@@ -162,6 +163,8 @@ final class ComputerControl {
     private func going() throws {
         if stopped { throw Fail(text: "Stopped with Esc.", stopped: true) }
         if !working { throw Fail(text: "No job is running.", stopped: true) }
+        // macOS hides every key press while a password box has the keyboard, so Esc couldn't stop him there.
+        if IsSecureEventInputEnabled() { working = false; throw Fail(text: ComputerControl.secret, stopped: true) }
     }
 
     private func tell() {
@@ -170,6 +173,7 @@ final class ComputerControl {
         DispatchQueue.main.async { self.note?("A.T.L.A.S. is driving · Esc stops") }
     }
 
+    private static let secret = "A password box has the keyboard. That part is yours, then ask me again."
     private static let offLimits = ["com.apple.terminal", "com.googlecode.iterm2", "dev.warp.warp", "com.mitchellh.ghostty", "net.kovidgoyal.kitty", "org.alacritty", "io.alacritty", "co.zeit.hyper",
                                     "com.apple.keychainaccess", "com.apple.passwords", "com.1password", "com.agilebits.onepassword", "com.bitwarden", "com.lastpass", "com.dashlane", "com.apple.scripteditor", "com.apple.automator"]
     private static let prompts = ["com.apple.usernotificationcenter", "com.apple.securityagent", "com.apple.localauthentication", "com.apple.loginwindow"]
