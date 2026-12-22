@@ -106,6 +106,14 @@ if box:
     value = (find(do('see'), 'text box', 'field') or {}).get('value', '')
     ok('shortcuts work', value.strip() == 'Replaced', value)
 
+    # Something else comes to the front, like the browser when you answer him.
+    v = do('see')
+    subprocess.Popen(['open', '-a', 'Calculator'] if MAC else ['mspaint'])
+    time.sleep(5)
+    do('type', text=' and back')
+    value = (find(do('see'), 'text box', 'field') or {}).get('value', '')
+    ok('goes back to the window he was in', 'and back' in value, value)
+
 ok('terminals are off limits', do('open', app='Terminal' if MAC else 'PowerShell')['ok'] is False)
 ok('so are odd links', do('open', url='file:///etc/hosts')['ok'] is False)
 ok('says so when an app is missing', 'no app' in do('open', app='zzgarbage').get('error', ''))

@@ -41,6 +41,7 @@ namespace Utter
         volatile bool _on, _working, _stopped;
         DateTime _seen = DateTime.MinValue, _shown = DateTime.MinValue;
         List<AutomationElement> _items = new List<AutomationElement>();
+        Front _looked;   // the window those items are in
 
         public ComputerControl(Func<string> coachKey, Func<string> coachUrl) { _coachKey = coachKey; _coachUrl = coachUrl; }
 
@@ -179,7 +180,7 @@ namespace Utter
             switch (what)
             {
                 case "begin": _stopped = false; _working = true; _shown = DateTime.MinValue; Tell(); return none;
-                case "end": _working = false; _items.Clear(); return none;
+                case "end": _working = false; _items.Clear(); _looked = new Front(); return none;
             }
             Going();
             Tell();
@@ -330,6 +331,7 @@ namespace Utter
                 catch (COMException) { }
             }
             _items = items;
+            _looked = f;
             string app = f.Process;
             try { using (var p = Process.GetProcessById(f.Pid)) app = Clean(p.MainModule.FileVersionInfo.FileDescription, 60); } catch { }
             return new Dictionary<string, object> { { "app", app == "" ? f.Process : app }, { "title", Clean(window.Current.Name, 140) }, { "items", list } };
@@ -341,7 +343,27 @@ namespace Utter
             return s.Length > max ? s.Substring(0, max) : s;
         }
 
+        /// <summary>Answering a question in the browser puts the browser in front: go back to the window he was looking at.</summary>
+        void Back()
+        {
+            uint pid;
+            var now = Native.GetForegroundWindow();
+            GetWindowThreadProcessId(now, out pid);
+            if (_looked.Hwnd != IntPtr.Zero && now != _looked.Hwnd && pid != _looked.Pid && IsWindow(_looked.Hwnd))
+            {
+                // Windows only lets a program change windows while a key is down.
+                Native.Send(Native.Key(0x12, false));
+                Native.SetForegroundWindow(_looked.Hwnd);
+                Native.Send(Native.Key(0x12, true));
+                for (int k = 0; k < 20 && Native.GetForegroundWindow() != _looked.Hwnd; k++) Thread.Sleep(50);
+                Thread.Sleep(150);
+            }
+            InFront();
+        }
+
         // ====================================================================== doing
+
+        [DllImport("user32.dll")] static extern bool IsWindow(IntPtr hwnd);
 
         [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr hwnd, StringBuilder text, int max);
@@ -391,7 +413,7 @@ namespace Utter
 
         void Click(Dictionary<string, object> a)
         {
-            InFront();
+            Back();
             var p = Target(a);
             bool right = Val(a, "right") as bool? ?? false;
             int times = Math.Max(1, Math.Min(3, Val(a, "times") as int? ?? 1));
@@ -430,7 +452,7 @@ namespace Utter
         void Type(string text)
         {
             if (text == "" || text.Length > 4000) throw new Fail("Nothing to type, or too much at once.");
-            InFront();
+            Back();
             NotSecret();
             int n = 0;
             foreach (char ch in text.Replace("\r", ""))
@@ -470,7 +492,7 @@ namespace Utter
             }
             if (code == 0) throw new Fail("I don’t know the keys “" + Clean(combo, 30) + "”.");
             if (code == 0x1B && mods.Contains(0x11)) throw new Fail("Use open to start an app.");
-            InFront();
+            Back();
             NotSecret();
             Press(code, mods.Distinct().ToArray());
             Thread.Sleep(280);
@@ -478,6 +500,7 @@ namespace Utter
 
         void Scroll(Dictionary<string, object> a)
         {
+            Back();
             var f = InFront();
             System.Windows.Point p;
             if (Val(a, "i") is int) p = Target(a);
@@ -490,6 +513,7 @@ namespace Utter
         void Open(Dictionary<string, object> a)
         {
             var before = Native.GetForegroundWindow();
+            _looked = new Front();
             if (Val(a, "url") is string)
             {
                 var text = Str(a, "url");

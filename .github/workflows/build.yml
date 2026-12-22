@@ -27,13 +27,14 @@ jobs:
           'setupDone=1', 'coachKey=coach_test1234567890' | Set-Content "$env:LOCALAPPDATA\Utter\settings.ini"
           Start-Process app\dist\Utter.exe -ArgumentList '--background'
           $env:PYTHONIOENCODING = 'utf-8'
+          reg add HKLM\Software\Policies\Microsoft\Edge /v HideFirstRunExperience /t REG_DWORD /d 1 /f
           python mac\test\computer\drive.py coach_test1234567890; $r = $LASTEXITCODE
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
           $b = [Windows.Forms.SystemInformation]::VirtualScreen; $m = New-Object Drawing.Bitmap $b.Width, $b.Height
           [Drawing.Graphics]::FromImage($m).CopyFromScreen($b.Location, [Drawing.Point]::Empty, $b.Size); $m.Save("$PWD\screen.png")
           Get-ChildItem "$env:LOCALAPPDATA\Utter\*" -Include *.txt, *.log | Get-Content | Select-String computer
           Stop-Process -Name Utter -Force -ErrorAction SilentlyContinue
-          Stop-Process -Name notepad, msedge -Force -ErrorAction SilentlyContinue
+          Stop-Process -Name notepad, msedge, mspaint -Force -ErrorAction SilentlyContinue
           Remove-Item "$env:LOCALAPPDATA\Utter\settings.ini"
           exit $r
       - uses: actions/upload-artifact@v4

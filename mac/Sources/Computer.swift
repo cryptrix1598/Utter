@@ -21,6 +21,7 @@ final class ComputerControl {
     private var listener: NWListener?
     private var on = false, lastSeen = Date.distantPast
     private var items: [AXUIElement] = []
+    private var looked: pid_t = 0   // the app those items are in
     private var shown = Date.distantPast
     // Read by the key tap too.
     private let lock = NSLock()
@@ -139,7 +140,7 @@ final class ComputerControl {
             tell()
             return [:]
         case "end":
-            working = false; items = []
+            working = false; items = []; looked = 0
             return [:]
         default: break
         }
@@ -231,6 +232,7 @@ final class ComputerControl {
 
     private func see() throws -> [String: Any] {
         let app = try front()
+        looked = app.processIdentifier
         let root = AXUIElementCreateApplication(app.processIdentifier)
         AXUIElementSetMessagingTimeout(root, 0.8)
         // Chrome and apps built on it only describe what's inside them once asked.
@@ -285,6 +287,17 @@ final class ComputerControl {
         return out
     }
 
+    /// Answering a question in the browser puts the browser in front: go back to the app he was looking at.
+    private func back() throws -> NSRunningApplication {
+        let now = { DispatchQueue.main.sync { NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0 } }
+        if looked != 0, now() != looked, NSRunningApplication(processIdentifier: looked) != nil {
+            AXUIElementSetAttributeValue(AXUIElementCreateApplication(looked), "AXFrontmost" as CFString, kCFBooleanTrue)
+            for _ in 0..<20 where now() != looked { usleep(50_000) }
+            usleep(150_000)
+        }
+        return try front()
+    }
+
     // ====================================================================== doing
 
     private func source() -> CGEventSource? {
@@ -316,7 +329,7 @@ final class ComputerControl {
     }
 
     private func click(_ a: [String: Any]) throws {
-        _ = try front()
+        _ = try back()
         let p = try target(a), right = a["right"] as? Bool ?? false, times = max(1, min(3, a["times"] as? Int ?? 1))
         try glide(to: p)
         for n in 1...times {
@@ -347,7 +360,7 @@ final class ComputerControl {
 
     private func type(_ text: String) throws {
         guard !text.isEmpty, text.count <= 4000 else { throw Fail(text: "Nothing to type, or too much at once.") }
-        try notSecret(try front())
+        try notSecret(try back())
         for (n, line) in text.replacingOccurrences(of: "\r", with: "").components(separatedBy: "\n").enumerated() {
             if n > 0 { press(36) }
             var rest = Array(line.utf16)[...]
@@ -389,13 +402,13 @@ final class ComputerControl {
         }
         guard let k = code else { throw Fail(text: "I don’t know the keys “\(combo.prefix(30))”.") }
         if k == 49 && !flags.isDisjoint(with: [.maskCommand, .maskAlternate]) { throw Fail(text: "Use open to start an app.") }
-        try notSecret(try front())
+        try notSecret(try back())
         press(k, flags)
         usleep(280_000)
     }
 
     private func scroll(_ a: [String: Any]) throws {
-        let app = try front()
+        let app = try back()
         var p = CGPoint.zero
         if a["i"] is Int { p = try target(a) }
         else if let w = element(AXUIElementCreateApplication(app.processIdentifier), "AXFocusedWindow") { let r = node(w).rect; p = CGPoint(x: r.midX, y: r.midY) }
@@ -409,6 +422,7 @@ final class ComputerControl {
     }
 
     private func open(_ a: [String: Any]) throws {
+        looked = 0
         let before = DispatchQueue.main.sync { NSWorkspace.shared.frontmostApplication?.processIdentifier }
         if let raw = a["url"] as? String {
             let text = raw.contains("://") ? raw : "https://" + raw
