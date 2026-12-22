@@ -12,5 +12,6 @@
   <key>LSUIElement</key><true/>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSMicrophoneUsageDescription</key><string>Utter listens while you hold your dictation key, and turns what you say into text on this Mac.</string>
+  <key>NSAppleEventsUsageDescription</key><string>A.T.L.A.S. plays the songs you pick in your Spotify app.</string>
   <key>NSAudioCaptureUsageDescription</key><string>The live coach listens to the other side of your call so it can suggest what to say.</string>
 </dict></plist>

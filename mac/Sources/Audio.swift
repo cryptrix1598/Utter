@@ -110,20 +110,32 @@ final class Recorder {
     }
 }
 
-/// What the Mac is playing (the other side of a Zoom or Meet call), via ScreenCaptureKit.
+/// What the Mac is playing (the other side of a Zoom or Meet call), or just one app, via ScreenCaptureKit.
 /// Needs Screen Recording permission. Nothing is stored.
 final class SystemAudio: NSObject, SCStreamOutput, SCStreamDelegate {
     var samples: (([Float]) -> Void)?
+    /// macOS ended it, for example because the permission was taken away.
+    var ended: (() -> Void)?
+    private let only: String?
     private var stream: SCStream?
     private let queue = DispatchQueue(label: "utter.systemaudio")
+
+    /// `only` is the start of an app's bundle ID. Without it, everything the Mac plays.
+    init(only: String? = nil) { self.only = only }
 
     func start() async throws {
         if stream != nil { return }
         let content: SCShareableContent
-        do { content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true) }
+        // A hidden app has no window on screen, but it can still be playing.
+        do { content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: only == nil) }
         catch { throw UtterError(message: "Allow Screen Recording for Utter to hear the call") }
         guard let display = content.displays.first else { throw UtterError(message: "No display found") }
-        let filter = SCContentFilter(display: display, excludingApplications: [], exceptingWindows: [])
+        let filter: SCContentFilter
+        if let id = only {
+            let apps = content.applications.filter { $0.bundleIdentifier.hasPrefix(id) }
+            guard !apps.isEmpty else { throw UtterError(message: "\(id) isn’t open") }
+            filter = SCContentFilter(display: display, including: apps, exceptingWindows: [])
+        } else { filter = SCContentFilter(display: display, excludingApplications: [], exceptingWindows: []) }
         let cfg = SCStreamConfiguration()
         cfg.capturesAudio = true
         cfg.excludesCurrentProcessAudio = true
@@ -155,5 +167,5 @@ final class SystemAudio: NSObject, SCStreamOutput, SCStreamDelegate {
         samples?(Array(UnsafeBufferPointer(start: data.assumingMemoryBound(to: Float.self), count: n)))
     }
 
-    func stream(_ stream: SCStream, didStopWithError error: Error) { Log.write("system audio stopped: \(error.localizedDescription)"); self.stream = nil }
+    func stream(_ stream: SCStream, didStopWithError error: Error) { Log.write("system audio stopped: \(error.localizedDescription)"); self.stream = nil; ended?() }
 }

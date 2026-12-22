@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE dictionary SYSTEM "file://localhost/System/Library/DTDs/sdef.dtd">
+<dictionary title="Spotify">
+  <suite name="Spotify Suite" code="spfy" description="The parts of Spotify's own dictionary that Utter uses.">
+    <enumeration name="ePlS" code="ePlS">
+      <enumerator name="stopped" code="kPSS"/>
+      <enumerator name="playing" code="kPSP"/>
+      <enumerator name="paused" code="kPSp"/>
+    </enumeration>
+    <command name="play track" code="spfyPCtx"><cocoa class="PlayTrack"/><direct-parameter type="text"/></command>
+    <command name="play" code="spfyPlay"><cocoa class="PlayCommand"/></command>
+    <command name="pause" code="spfyPaus"><cocoa class="PauseCommand"/></command>
+    <class name="application" code="capp">
+      <cocoa class="NSApplication"/>
+      <property name="current track" code="pTrk" type="track" access="r"><cocoa key="fakeTrack"/></property>
+      <property name="sound volume" code="pVol" type="integer"><cocoa key="fakeVolume"/></property>
+      <property name="player state" code="pPlS" type="ePlS" access="r"><cocoa key="fakeState"/></property>
+      <property name="player position" code="pPos" type="real"><cocoa key="fakePosition"/></property>
+    </class>
+    <class name="track" code="trak">
+      <cocoa class="FakeTrack"/>
+      <property name="name" code="pnam" type="text" access="r"><cocoa key="name"/></property>
+      <property name="artist" code="pArt" type="text" access="r"><cocoa key="artist"/></property>
+      <property name="duration" code="pDur" type="integer" access="r"><cocoa key="duration"/></property>
+    </class>
+  </suite>
+</dictionary>

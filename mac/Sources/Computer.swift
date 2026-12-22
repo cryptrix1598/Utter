@@ -18,6 +18,7 @@ final class ComputerControl {
 
     private let coachKey: () -> String, coachUrl: () -> String
     private let q = DispatchQueue(label: "utter.computer")
+    private let music = Music()
     private var listener: NWListener?
     private var on = false, lastSeen = Date.distantPast
     private var items: [AXUIElement] = []
@@ -68,7 +69,7 @@ final class ComputerControl {
                 if length < 0 || length > 100_000 { return c.cancel() }
                 let body = data[cut.upperBound...]
                 if body.count >= length {
-                    let (code, json) = self.answer(String(lines[0].split(separator: " ").first ?? ""), head, Data(body.prefix(length)))
+                    guard let (code, json) = self.answer(String(lines[0].split(separator: " ").first ?? ""), head, Data(body.prefix(length)), c) else { return }
                     return self.reply(c, code, json)
                 }
             }
@@ -79,12 +80,16 @@ final class ComputerControl {
 
     private func reply(_ c: NWConnection, _ code: Int, _ json: [String: Any]?) {
         let body = json.flatMap { try? JSONSerialization.data(withJSONObject: $0) } ?? Data()
-        var h = "HTTP/1.1 \(code) \(code < 300 ? "OK" : "No")\r\nContent-Type: application/json\r\nContent-Length: \(body.count)\r\nConnection: close\r\nCache-Control: no-store\r\n"
+        c.send(content: head(code, "application/json\r\nContent-Length: \(body.count)") + body, completion: .contentProcessed { _ in c.cancel() })
+    }
+
+    private func head(_ code: Int, _ kind: String) -> Data {
+        var h = "HTTP/1.1 \(code) \(code < 300 ? "OK" : "No")\r\nContent-Type: \(kind)\r\nConnection: close\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n"
         if code != 403 {
             h += "Access-Control-Allow-Origin: \(origin)\r\nVary: Origin\r\nAccess-Control-Allow-Methods: POST\r\nAccess-Control-Allow-Headers: content-type, x-atlas-key\r\n"
             h += "Access-Control-Allow-Private-Network: true\r\nAccess-Control-Allow-Local-Network: true\r\nAccess-Control-Max-Age: 600\r\n"
         }
-        c.send(content: Data((h + "\r\n").utf8) + body, completion: .contentProcessed { _ in c.cancel() })
+        return Data((h + "\r\n").utf8)
     }
 
     private var origin: String {
@@ -92,7 +97,8 @@ final class ComputerControl {
         return "\(s)://\(h)" + (u.port.map { ":\($0)" } ?? "")
     }
 
-    private func answer(_ method: String, _ head: [String: String], _ body: Data) -> (Int, [String: Any]?) {
+    /// Nil when the answer comes later, from another thread.
+    private func answer(_ method: String, _ head: [String: String], _ body: Data, _ c: NWConnection) -> (Int, [String: Any]?)? {
         // Only AIOS2's page, and only by this address: other sites can't talk to it, even through a fake domain.
         guard head["host"] == "127.0.0.1:\(ComputerControl.port)", !origin.isEmpty, head["origin"] == origin else { return (403, nil) }
         if method == "OPTIONS" { return (204, nil) }
@@ -102,6 +108,12 @@ final class ComputerControl {
         let want = HMAC<SHA256>.authenticationCode(for: Data("atlas-computer-v1".utf8), using: SymmetricKey(data: Data(secret.utf8))).map { String(format: "%02x", $0) }.joined()
         guard ComputerControl.same(want, head["x-atlas-key"] ?? "") else { return (401, ["ok": false, "error": "wrong key"]) }
         guard let a = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any], let what = a["do"] as? String else { return (400, ["ok": false, "error": "bad request"]) }
+        if Music.words.contains(what) {
+            fresh()
+            guard on else { return (200, ["ok": false, "error": "The computer switch is off."]) }
+            music.q.async { self.play(what, a, c) }
+            return nil
+        }
         do {
             var out = try run(what, a)
             out["ok"] = true
@@ -111,6 +123,16 @@ final class ComputerControl {
         } catch { return (200, ["ok": false, "error": error.localizedDescription]) }
     }
 
+    /// Music needs the switch on, but it isn't a job: nothing is clicked or typed.
+    private func play(_ what: String, _ a: [String: Any], _ c: NWConnection) {
+        do {
+            if what == "hear" { return try music.hear(c, head(200, "application/x-ndjson")) }
+            var out = try music.run(what, a)
+            out["ok"] = true
+            reply(c, 200, out)
+        } catch { reply(c, 200, ["ok": false, "error": (error as? Fail)?.text ?? error.localizedDescription]) }
+    }
+
     private static func same(_ a: String, _ b: String) -> Bool {
         let x = Array(a.utf8), y = Array(b.utf8)
         return x.count == y.count && zip(x, y).reduce(UInt8(0)) { $0 | ($1.0 ^ $1.1) } == 0
@@ -118,16 +140,21 @@ final class ComputerControl {
 
     // ====================================================================== what he can do
 
-    private func run(_ what: String, _ a: [String: Any]) throws -> [String: Any] {
-        // The page checks in while the switch is on. If it goes quiet, the switch goes off.
-        if on && Date().timeIntervalSince(lastSeen) > 90 { on = false; working = false }
+    /// The page checks in while the switch is on. If it goes quiet, the switch goes off.
+    private func fresh() {
+        if on && Date().timeIntervalSince(lastSeen) > 90 { on = false; working = false; music.quiet() }
         lastSeen = Date()
+    }
+
+    private func run(_ what: String, _ a: [String: Any]) throws -> [String: Any] {
+        fresh()
         switch what {
         case "on":
             on = true
             return ["os": "mac", "allowed": AXIsProcessTrusted()]
         case "off":
             on = false; working = false; items = []
+            music.quiet()
             return [:]
         case "ping": return ["on": on]
         default: break

@@ -26,7 +26,7 @@ namespace Utter
     {
         public const int Port = 47600;
 
-        sealed class Fail : Exception
+        internal sealed class Fail : Exception
         {
             public readonly bool Stopped;
             public Fail(string text, bool stopped = false) : base(text) { Stopped = stopped; }
@@ -37,6 +37,7 @@ namespace Utter
 
         readonly Func<string> _coachKey, _coachUrl;
         readonly object _turn = new object();   // one action at a time
+        readonly Music _music = new Music();
         TcpListener _listener;
         volatile bool _on, _working, _stopped;
         DateTime _seen = DateTime.MinValue, _shown = DateTime.MinValue;
@@ -104,17 +105,30 @@ namespace Utter
                 }
                 if (data.Count >= cut + length) break;
             }
-            int code; Dictionary<string, object> json;
-            lock (_turn) code = Answer(lines[0].Split(' ')[0], head, Encoding.UTF8.GetString(data.GetRange(cut, length).ToArray()), out json);
+            int code; Dictionary<string, object> json, music;
+            lock (_turn) code = Answer(lines[0].Split(' ')[0], head, Encoding.UTF8.GetString(data.GetRange(cut, length).ToArray()), out json, out music);
+            if (music != null)
+            {
+                // Music needs the switch on, but it isn't a job: nothing is clicked or typed.
+                if (Str(music, "do") == "hear") { _music.Hear(s, Head(200, "application/x-ndjson")); return; }
+                try { json = _music.Run(Str(music, "do"), music); json["ok"] = true; }
+                catch (Fail e) { json = Bad(e.Message); }
+                catch (Exception e) { Log.Write("music: " + e); json = Bad(e.Message); }
+            }
             var body = json == null ? new byte[0] : Encoding.UTF8.GetBytes(new JavaScriptSerializer { MaxJsonLength = 4000000 }.Serialize(json));
-            var h = "HTTP/1.1 " + code + (code < 300 ? " OK" : " No") + "\r\nContent-Type: application/json\r\nContent-Length: " + body.Length + "\r\nConnection: close\r\nCache-Control: no-store\r\n";
-            if (code != 403)
-                h += "Access-Control-Allow-Origin: " + Origin() + "\r\nVary: Origin\r\nAccess-Control-Allow-Methods: POST\r\nAccess-Control-Allow-Headers: content-type, x-atlas-key\r\n"
-                   + "Access-Control-Allow-Private-Network: true\r\nAccess-Control-Allow-Local-Network: true\r\nAccess-Control-Max-Age: 600\r\n";
-            var hb = Encoding.ASCII.GetBytes(h + "\r\n");
+            var hb = Head(code, "application/json\r\nContent-Length: " + body.Length);
             s.Write(hb, 0, hb.Length);
             s.Write(body, 0, body.Length);
             s.Flush();
+        }
+
+        byte[] Head(int code, string kind)
+        {
+            var h = "HTTP/1.1 " + code + (code < 300 ? " OK" : " No") + "\r\nContent-Type: " + kind + "\r\nConnection: close\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n";
+            if (code != 403)
+                h += "Access-Control-Allow-Origin: " + Origin() + "\r\nVary: Origin\r\nAccess-Control-Allow-Methods: POST\r\nAccess-Control-Allow-Headers: content-type, x-atlas-key\r\n"
+                   + "Access-Control-Allow-Private-Network: true\r\nAccess-Control-Allow-Local-Network: true\r\nAccess-Control-Max-Age: 600\r\n";
+            return Encoding.ASCII.GetBytes(h + "\r\n");
         }
 
         string Origin()
@@ -125,9 +139,10 @@ namespace Utter
 
         static string Get(Dictionary<string, string> h, string k) { string v; return h.TryGetValue(k, out v) ? v : ""; }
 
-        int Answer(string method, Dictionary<string, string> head, string body, out Dictionary<string, object> json)
+        /// <summary>`music` is set when it's a request for the music, which is answered outside the lock.</summary>
+        int Answer(string method, Dictionary<string, string> head, string body, out Dictionary<string, object> json, out Dictionary<string, object> music)
         {
-            json = null;
+            json = music = null;
             // Only AIOS2's page, and only by this address: other sites can't talk to it, even through a fake domain.
             var origin = Origin();
             if (Get(head, "host") != "127.0.0.1:" + Port || origin == "" || Get(head, "origin") != origin) return 403;
@@ -141,6 +156,12 @@ namespace Utter
             Dictionary<string, object> a = null;
             try { a = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(body); } catch { }
             if (a == null || !(Val(a, "do") is string)) { json = Bad("bad request"); return 400; }
+            if (Music.Words.Contains(Str(a, "do")))
+            {
+                Fresh();
+                if (_on) music = a; else json = Bad("The computer switch is off.");
+                return 200;
+            }
             try
             {
                 json = Run((string)Val(a, "do"), a);
@@ -164,16 +185,21 @@ namespace Utter
 
         // ====================================================================== what he can do
 
+        /// <summary>The page checks in while the switch is on. If it goes quiet, the switch goes off.</summary>
+        void Fresh()
+        {
+            if (_on && (DateTime.UtcNow - _seen).TotalSeconds > 90) { _on = false; _working = false; _music.Quiet(); }
+            _seen = DateTime.UtcNow;
+        }
+
         Dictionary<string, object> Run(string what, Dictionary<string, object> a)
         {
             var none = new Dictionary<string, object>();
-            // The page checks in while the switch is on. If it goes quiet, the switch goes off.
-            if (_on && (DateTime.UtcNow - _seen).TotalSeconds > 90) { _on = false; _working = false; }
-            _seen = DateTime.UtcNow;
+            Fresh();
             switch (what)
             {
                 case "on": _on = true; return new Dictionary<string, object> { { "os", "windows" }, { "allowed", true } };
-                case "off": _on = false; _working = false; _items.Clear(); return none;
+                case "off": _on = false; _working = false; _items.Clear(); _music.Quiet(); return none;
                 case "ping": return new Dictionary<string, object> { { "on", _on } };
             }
             if (!_on) throw new Fail("The computer switch is off.");
