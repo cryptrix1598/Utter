@@ -173,17 +173,23 @@ namespace Utter
         /// <summary>Some versions show the song and wait. Its own play button is named after it; the one in the bottom bar isn't.</summary>
         static bool PressPlay(string title)
         {
+            var w = Hwnd();
             try
             {
-                var root = AutomationElement.FromHandle(Hwnd());
+                // Buttons in a minimized window don't press. Bring it back without letting it take over, then put it away again.
+                ShowWindow(w, 4 /* shown, not in charge */);
+                Thread.Sleep(300);
+                var root = AutomationElement.FromHandle(w);
                 var all = root.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button));
                 var play = all.Cast<AutomationElement>().Where(b => b.Current.Name.StartsWith("Play", StringComparison.OrdinalIgnoreCase) && !b.Current.Name.StartsWith("Playlist", StringComparison.OrdinalIgnoreCase)).ToList();
                 var b1 = play.FirstOrDefault(b => Same(b.Current.Name, title)) ?? play.FirstOrDefault(b => b.Current.Name.Length == 4) ?? play.FirstOrDefault();
-                if (b1 == null) return false;
+                if (b1 == null) { Log.Write("music: no play button among " + all.Count); return false; }
                 ((InvokePattern)b1.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+                Thread.Sleep(300);
                 return true;
             }
             catch (Exception ex) { Log.Write("music: press play: " + ex.Message); return false; }
+            finally { ShowWindow(w, 7); }
         }
 
         Dictionary<string, object> Now()

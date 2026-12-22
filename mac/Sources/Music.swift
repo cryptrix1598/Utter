@@ -114,8 +114,11 @@ final class Music {
         // Some languages write 12,5 for 12.5.
         let number = { (i: Int) -> Double in r.count > i ? Double(r[i].replacingOccurrences(of: ",", with: ".")) ?? 0 : 0 }
         var out: [String: Any] = ["running": true, "playing": r[0] == "playing", "volume": full ?? Int(number(1)), "at": number(2)]
-        if r.count > 5 { out["length"] = number(3) > 5000 ? number(3) / 1000 : number(3);   // thousandths, whatever its dictionary says
-            out["title"] = r[4]; out["artist"] = r[5] }
+        if r.count > 5 {
+            out["length"] = number(3) > 5000 ? number(3) / 1000 : number(3)   // thousandths, whatever its dictionary says
+            out["title"] = r[4]
+            out["artist"] = r[5]
+        }
         return out
     }
 
