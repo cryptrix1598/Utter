@@ -14,6 +14,21 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build
         run: mac/build.sh
+      - name: Launch it and paste a coach key
+        run: |
+          cp -R mac/dist/Utter.app /Applications/
+          swiftc mac/test/click.swift -o click
+          open /Applications/Utter.app; sleep 5; screencapture -x window.png; killall Utter; sleep 1
+          defaults delete app.utter.mac coachKey 2>/dev/null || true
+          printf 'coach_test1234567890' | pbcopy
+          open /Applications/Utter.app --args --coach; sleep 5
+          swift -e 'import CoreGraphics; for w in CGWindowListCopyWindowInfo(.optionOnScreenOnly, 0) as! [[String: Any]] { print(w["kCGWindowOwnerName"] ?? "", w["kCGWindowLayer"] ?? "", w["kCGWindowBounds"] ?? "") }' | grep -v "Window Server" || true
+          ./click 200; sleep 1
+          pgrep -x Utter
+          test "$(defaults read app.utter.mac coachKey)" = coach_test1234567890 && echo "KEY SAVED"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: screenshots, path: window.png }
       - uses: actions/upload-artifact@v4
         with:
           name: Utter-mac

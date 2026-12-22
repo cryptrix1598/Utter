@@ -163,19 +163,25 @@ final class CoachModel: ObservableObject {
     @Published var keyText = ""
 }
 
+/// Borderless panels refuse the keyboard by default. This one takes it only while the key is being entered.
+private final class KeyablePanel: NSPanel {
+    var takesKeyboard = false
+    override var canBecomeKey: Bool { takesKeyboard }
+}
+
 /// The clear blue glass panel at the top of the screen. Never takes focus; hidden from screen shares.
 final class CoachPanel {
     let model = CoachModel()
     var closed: (() -> Void)?, keySaved: ((String) -> Void)?
-    private var panel: NSPanel!
+    private var panel: KeyablePanel!
 
     init() {
-        let p = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 480, height: 200), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        let p = KeyablePanel(contentRect: NSRect(x: 0, y: 0, width: 480, height: 200), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         p.isOpaque = false; p.backgroundColor = .clear; p.hasShadow = false
         p.level = .statusBar; p.isMovableByWindowBackground = true; p.hidesOnDeactivate = false
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         p.sharingType = .none   // left out of screen shares and recordings
-        let host = NSHostingView(rootView: CoachView(model: model, close: { [weak self] in self?.closed?() }, save: { [weak self] k in self?.keySaved?(k) }))
+        let host = NSHostingView(rootView: CoachView(model: model, close: { [weak self] in self?.closed?() }, save: { [weak self] k in self?.panel.takesKeyboard = false; self?.panel.resignKey(); self?.keySaved?(k) }))
         host.autoresizingMask = [.width, .height]
         p.contentView = host
         panel = p
@@ -191,6 +197,8 @@ final class CoachPanel {
             let f = screen.visibleFrame
             panel.setFrame(NSRect(x: f.midX - 240, y: f.maxY - fit.height - 16, width: 480, height: max(160, fit.height)), display: true)
         }
+        panel.takesKeyboard = needsKey
+        panel.isMovableByWindowBackground = !needsKey   // so a click lands in the box instead of dragging
         if needsKey { NSApp.activate(ignoringOtherApps: true); panel.makeKeyAndOrderFront(nil) } else { panel.orderFrontRegardless() }
     }
 
@@ -199,6 +207,7 @@ final class CoachPanel {
 
 private struct CoachView: View {
     @ObservedObject var model: CoachModel
+    @FocusState private var typing: Bool
     let close: () -> Void
     let save: (String) -> Void
     private let soft = Color(red: 0.84, green: 0.89, blue: 1)
@@ -220,11 +229,15 @@ private struct CoachView: View {
                 Text("In AIOS2, open Assumptions and copy the key under “Live coach (Utter)”. You only do this once.")
                     .font(.system(size: 13)).foregroundColor(soft).padding(.top, 6).fixedSize(horizontal: false, vertical: true)
                 TextField("coach_…", text: $model.keyText, onCommit: submit)
+                    .focused($typing).onAppear { DispatchQueue.main.async { typing = true } }
                     .textFieldStyle(.plain).font(.system(size: 13)).foregroundColor(.white).padding(8)
                     .background(RoundedRectangle(cornerRadius: 6).fill(Color.black.opacity(0.2)))
                     .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.white.opacity(0.4)))
                     .padding(.vertical, 10)
-                Button("Save key", action: submit)
+                HStack(spacing: 8) {
+                    Button("Paste key") { model.keyText = NSPasteboard.general.string(forType: .string) ?? ""; submit() }
+                    Button("Save key", action: submit)
+                }
             } else {
                 Text(model.say).font(.system(size: 20, weight: .semibold)).foregroundColor(.white).lineSpacing(5).fixedSize(horizontal: false, vertical: true)
                 if !model.tip.isEmpty { Text(model.tip).font(.system(size: 13)).foregroundColor(soft).padding(.top, 8) }
@@ -255,8 +268,8 @@ private struct CoachView: View {
     }
 
     private func submit() {
-        let k = model.keyText.trimmingCharacters(in: .whitespaces)
-        guard k.count >= 10 else { model.status = "That doesn’t look like a key"; return }
+        let k = model.keyText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard k.hasPrefix("coach_"), k.count >= 10 else { model.status = "That doesn’t look like a key"; return }
         model.needsKey = false; model.status = "Listening"
         save(k)
     }

@@ -32,6 +32,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func applicationDidFinishLaunching(_ n: Notification) {
         Log.write("start \(AppController.version)")
         buildMenu()
+        buildEditMenu()
         buildWindow()
         wireUI()
 
@@ -53,6 +54,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         refreshSettings()
         ui.page = s.setupDone ? .home : .setup
         if !s.setupDone { showWindow() }
+        if CommandLine.arguments.contains("--coach") { toggleCoach() }   // used by the build's own test
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool { showWindow(); return false }
@@ -88,6 +90,18 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Utter", action: #selector(quit), keyEquivalent: "q").target = self
         status.menu = menu
+    }
+
+    /// Never shown (menu bar app), but without it macOS ignores Cmd+V, Cmd+C and Cmd+A in text boxes.
+    func buildEditMenu() {
+        let main = NSMenu(), item = NSMenuItem(), edit = NSMenu(title: "Edit")
+        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        item.submenu = edit
+        main.addItem(NSMenuItem()); main.addItem(item)
+        NSApp.mainMenu = main
     }
 
     func setTrayIcon(recording: Bool) {

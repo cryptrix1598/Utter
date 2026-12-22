@@ -83,6 +83,7 @@ struct MainView: View {
         }
         .frame(width: 440)
         .background(T.bg)
+        .ignoresSafeArea()   // our own title bar replaces the system one
     }
 
     // ------------------------------------------------------------------ setup

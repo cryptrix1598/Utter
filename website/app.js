@@ -75,9 +75,9 @@
       a.dataset.state = 'started';
       const mac = 'mac' in a.dataset;
       const next = $('#next');
-      next.innerHTML = mac ? 'Open <b>Utter-mac.zip</b>, then right-click <b>Utter.app</b> and choose <b>Open</b>. Allow Accessibility and the microphone when asked.' : winNext;
+      next.innerHTML = mac ? 'Unzip it and drag <b>Utter.app</b> into Applications. macOS blocks the first launch, so <a href="#mac">follow these steps to open it</a>.' : winNext;
       next.classList.add('show');
-      if (mac) toast('Utter for Mac is downloading', 'Unzip it, then right-click Utter.app and choose Open.');
+      if (mac) toast('Utter for Mac is downloading', 'Drag it into Applications, then follow the steps on this page.');
       else toast('Utter.exe is downloading', 'Open it when it finishes. Setup takes a few seconds.');
       clearTimeout(reset);
       reset = setTimeout(() => (a.dataset.state = 'idle'), 4000);
