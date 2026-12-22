@@ -44,7 +44,7 @@ jobs:
             Sources/{Settings,Keys,Paster,Audio,Whisper,Coach}.swift test/coach/main.swift $(find $B/wbuild -name '*.a') \
             -framework AppKit -framework SwiftUI -framework AVFoundation -framework ScreenCaptureKit -framework Accelerate -framework Metal -framework MetalKit -framework Carbon -lc++ -o coachtest
           python3 test/coach/server.py > server.txt & sleep 1
-          r=0; ./coachtest model.bin q1.wav=meetings q2.wav=this q3.wav=month 2>/dev/null || r=$?; echo "--- asked"; cat server.txt
+          r=0; ./coachtest model.bin q1.wav=meetings q2.wav=this q3.wav=much 2>/dev/null || r=$?; echo "--- asked"; cat server.txt
           grep "coach timing" ~/Library/Application\ Support/Utter/log.txt || true
           defaults delete coachtest 2>/dev/null || true
           exit $r
