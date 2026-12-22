@@ -6,15 +6,16 @@ on:
   push:
     paths: ['mac/**', '.github/workflows/mac.yml']
   workflow_dispatch:
+    inputs:
+      apple_silicon:
+        description: Use an Apple silicon Mac, for real coach timings (often a long wait)
+        type: boolean
+        default: false
 
 jobs:
   build:
-    # Apple silicon runners are often scarce; the Intel one builds the same universal app.
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-15-intel, macos-latest]
-    runs-on: ${{ matrix.os }}
+    # Apple silicon runners are often unavailable, so pushes use Intel, which builds the same universal app.
+    runs-on: ${{ inputs.apple_silicon && 'macos-latest' || 'macos-15-intel' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache@v4
@@ -22,18 +23,20 @@ jobs:
           path: |
             mac/build/whisper.cpp
             mac/build/wbuild
-          key: ${{ matrix.os }}-whisper-${{ hashFiles('mac/build.sh') }}
+          key: ${{ runner.arch }}-whisper-${{ hashFiles('mac/build.sh') }}
       - name: Build
         run: mac/build.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: Utter-mac-${{ matrix.os }}
+          name: Utter-mac
           path: mac/dist/Utter-mac.zip
           retention-days: 30
       - name: Time the live coach
         run: |
           cd mac; B=build
-          curl -sLo base.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en-q5_1.bin
+          # GitHub's Intel Macs need 12 s or more for the app's usual model: there, check it works with the smallest one.
+          M=$([ "$(uname -m)" = arm64 ] && echo base || echo tiny)
+          curl -sLo model.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-$M.en-q5_1.bin
           say -o q1.wav --data-format=LEI16@16000 "What happens if nobody shows up to the meetings?"
           say -o q2.wav --data-format=LEI16@16000 "So we already get referrals, [[slnc 450]] why would I need to pay you for this?"
           say -o q3.wav --data-format=LEI16@16000 "How much is it a month?"
@@ -41,7 +44,7 @@ jobs:
             Sources/{Settings,Keys,Paster,Audio,Whisper,Coach}.swift test/coach/main.swift $(find $B/wbuild -name '*.a') \
             -framework AppKit -framework SwiftUI -framework AVFoundation -framework ScreenCaptureKit -framework Accelerate -framework Metal -framework MetalKit -framework Carbon -lc++ -o coachtest
           python3 test/coach/server.py > server.txt & sleep 1
-          r=0; ./coachtest base.bin q1.wav=meetings q2.wav=this q3.wav=month 2>/dev/null || r=$?; echo "--- asked"; cat server.txt
+          r=0; ./coachtest model.bin q1.wav=meetings q2.wav=this q3.wav=month 2>/dev/null || r=$?; echo "--- asked"; cat server.txt
           grep "coach timing" ~/Library/Application\ Support/Utter/log.txt || true
           defaults delete coachtest 2>/dev/null || true
           exit $r
@@ -60,4 +63,4 @@ jobs:
           test "$(defaults read app.utter.mac coachKey)" = coach_test1234567890 && echo "KEY SAVED"
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "screenshots-${{ matrix.os }}", path: window.png }
+        with: { name: screenshots, path: window.png }

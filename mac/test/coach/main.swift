@@ -29,7 +29,7 @@ DispatchQueue.global().async {
         let began = Date()
         DispatchQueue.main.sync { want = parts[1]; heard = ""; said = ""; first = -1; done = false; spokeUntil = began.addingTimeInterval(Double(end) / 16000) }
         // The question, then silence until it's answered.
-        for i in stride(from: 0, to: end + 16000 * 20, by: 320) {
+        for i in stride(from: 0, to: end + 16000 * 40, by: 320) {
             let due = began.addingTimeInterval(Double(i) / 16000)
             if due > Date() { Thread.sleep(until: due) }
             let n = max(0, min(320, end - i))

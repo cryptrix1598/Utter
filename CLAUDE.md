@@ -21,7 +21,7 @@ Keep the version number the same in both, and update both downloads in `website/
 ## Good to know
 
 - Neither app builds on Linux. Push a side branch and take the build from GitHub Actions. The coach test in each workflow speaks questions into the app and prints how long the first words took.
-- Apple silicon runners are often scarce; the Intel one makes the same universal app but is too slow for useful timings.
+- Mac pushes build on an Intel runner, which makes the same universal app but is too slow for useful timings. For real ones, run the Mac workflow by hand with `apple_silicon` on; the wait can be long.
 - `whisper` on Windows keeps its full 30-second window on purpose (`FitWindow = false`): shortening it made the largest model repeat itself.
 - The live coach talks to AIOS2's `/api/coach/live`. Its answers stream as one JSON object per line. Older versions of the app get a single JSON reply, so don't break that.
 - `main` is live: the website deploys from it. Push there only after the owner says so.
