@@ -1,0 +1,446 @@
+import AppKit
+import ApplicationServices
+import Carbon
+import CryptoKit
+import Network
+
+/// Lets A.T.L.A.S., a page in AIOS2, use this Mac: look at the window in front, click, type, scroll, open things.
+///
+/// It only listens on this computer, only answers AIOS2's own web address, and only with a key made from the
+/// coach key. The page has to switch it on first, and Esc stops a job at once. It never types into password
+/// boxes and stays out of terminals and password managers. Same behavior as `app/src/Computer.cs`.
+final class ComputerControl {
+    static let port: UInt16 = 47600
+    struct Fail: Error { let text: String; var stopped = false }
+
+    /// Shows a short note on screen. Called on the main thread.
+    var note: ((String) -> Void)?
+
+    private let coachKey: () -> String, coachUrl: () -> String
+    private let q = DispatchQueue(label: "utter.computer")
+    private var listener: NWListener?
+    private var on = false, lastSeen = Date.distantPast
+    private var items: [AXUIElement] = []
+    private var shown = Date.distantPast
+    // Read by the key tap too.
+    private let lock = NSLock()
+    private var _working = false, _stopped = false
+    private var working: Bool { get { lock.lock(); defer { lock.unlock() }; return _working } set { lock.lock(); _working = newValue; lock.unlock() } }
+    private var stopped: Bool { get { lock.lock(); defer { lock.unlock() }; return _stopped } set { lock.lock(); _stopped = newValue; lock.unlock() } }
+
+    init(coachKey: @escaping () -> String, coachUrl: @escaping () -> String) { self.coachKey = coachKey; self.coachUrl = coachUrl }
+
+    /// Esc was pressed. True when it stopped a job, so nothing else should react to the key.
+    func escape() -> Bool {
+        guard working, !stopped else { return false }
+        stopped = true
+        note?("A.T.L.A.S. stopped")
+        return true
+    }
+
+    // ====================================================================== the local door
+
+    func start() {
+        let p = NWParameters.tcp
+        p.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: ComputerControl.port)!)
+        p.allowLocalEndpointReuse = true
+        guard let l = try? NWListener(using: p) else { Log.write("computer: can't listen"); return }
+        l.newConnectionHandler = { [weak self] c in
+            guard let self = self else { return c.cancel() }
+            c.start(queue: self.q)
+            self.read(c, Data())
+        }
+        l.stateUpdateHandler = { s in if case .failed(let e) = s { Log.write("computer: \(e)") } }
+        l.start(queue: q)
+        listener = l
+    }
+
+    private func read(_ c: NWConnection, _ sofar: Data) {
+        c.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] d, _, ended, err in
+            guard let self = self else { return c.cancel() }
+            let data = sofar + (d ?? Data())
+            if let cut = data.range(of: Data("\r\n\r\n".utf8)) {
+                let lines = String(decoding: data[..<cut.lowerBound], as: UTF8.self).components(separatedBy: "\r\n")
+                var head: [String: String] = [:]
+                for l in lines.dropFirst() { if let i = l.firstIndex(of: ":") { head[l[..<i].lowercased()] = l[l.index(after: i)...].trimmingCharacters(in: .whitespaces) } }
+                let length = Int(head["content-length"] ?? "0") ?? 0
+                if length < 0 || length > 100_000 { return c.cancel() }
+                let body = data[cut.upperBound...]
+                if body.count >= length {
+                    let (code, json) = self.answer(String(lines[0].split(separator: " ").first ?? ""), head, Data(body.prefix(length)))
+                    return self.reply(c, code, json)
+                }
+            }
+            if ended || err != nil || data.count > 200_000 { return c.cancel() }
+            self.read(c, data)
+        }
+    }
+
+    private func reply(_ c: NWConnection, _ code: Int, _ json: [String: Any]?) {
+        let body = json.flatMap { try? JSONSerialization.data(withJSONObject: $0) } ?? Data()
+        var h = "HTTP/1.1 \(code) \(code < 300 ? "OK" : "No")\r\nContent-Type: application/json\r\nContent-Length: \(body.count)\r\nConnection: close\r\nCache-Control: no-store\r\n"
+        if code != 403 {
+            h += "Access-Control-Allow-Origin: \(origin)\r\nVary: Origin\r\nAccess-Control-Allow-Methods: POST\r\nAccess-Control-Allow-Headers: content-type, x-atlas-key\r\n"
+            h += "Access-Control-Allow-Private-Network: true\r\nAccess-Control-Allow-Local-Network: true\r\nAccess-Control-Max-Age: 600\r\n"
+        }
+        c.send(content: Data((h + "\r\n").utf8) + body, completion: .contentProcessed { _ in c.cancel() })
+    }
+
+    private var origin: String {
+        guard let u = URL(string: coachUrl()), let s = u.scheme, let h = u.host else { return "" }
+        return "\(s)://\(h)" + (u.port.map { ":\($0)" } ?? "")
+    }
+
+    private func answer(_ method: String, _ head: [String: String], _ body: Data) -> (Int, [String: Any]?) {
+        // Only AIOS2's page, and only by this address: other sites can't talk to it, even through a fake domain.
+        guard head["host"] == "127.0.0.1:\(ComputerControl.port)", !origin.isEmpty, head["origin"] == origin else { return (403, nil) }
+        if method == "OPTIONS" { return (204, nil) }
+        guard method == "POST" else { return (405, nil) }
+        let secret = coachKey()
+        guard !secret.isEmpty else { return (401, ["ok": false, "error": "no key"]) }
+        let want = HMAC<SHA256>.authenticationCode(for: Data("atlas-computer-v1".utf8), using: SymmetricKey(data: Data(secret.utf8))).map { String(format: "%02x", $0) }.joined()
+        guard ComputerControl.same(want, head["x-atlas-key"] ?? "") else { return (401, ["ok": false, "error": "wrong key"]) }
+        guard let a = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any], let what = a["do"] as? String else { return (400, ["ok": false, "error": "bad request"]) }
+        do {
+            var out = try run(what, a)
+            out["ok"] = true
+            return (200, out)
+        } catch let e as Fail {
+            return (200, ["ok": false, "error": e.text, "stopped": e.stopped])
+        } catch { return (200, ["ok": false, "error": error.localizedDescription]) }
+    }
+
+    private static func same(_ a: String, _ b: String) -> Bool {
+        let x = Array(a.utf8), y = Array(b.utf8)
+        return x.count == y.count && zip(x, y).reduce(UInt8(0)) { $0 | ($1.0 ^ $1.1) } == 0
+    }
+
+    // ====================================================================== what he can do
+
+    private func run(_ what: String, _ a: [String: Any]) throws -> [String: Any] {
+        // The page checks in while the switch is on. If it goes quiet, the switch goes off.
+        if on && Date().timeIntervalSince(lastSeen) > 90 { on = false; working = false }
+        lastSeen = Date()
+        switch what {
+        case "on":
+            on = true
+            return ["os": "mac", "allowed": AXIsProcessTrusted()]
+        case "off":
+            on = false; working = false; items = []
+            return [:]
+        case "ping": return ["on": on]
+        default: break
+        }
+        guard on else { throw Fail(text: "The computer switch is off.") }
+        switch what {
+        case "begin":
+            guard AXIsProcessTrusted() else { throw Fail(text: "Allow Utter in System Settings, Privacy & Security, Accessibility.") }
+            stopped = false; working = true; shown = .distantPast
+            tell()
+            return [:]
+        case "end":
+            working = false; items = []
+            return [:]
+        default: break
+        }
+        try going()
+        tell()
+        switch what {
+        case "see": return try see()
+        case "open": try open(a)
+        case "click": try click(a)
+        case "type": try type(a["text"] as? String ?? "")
+        case "keys": try keys(a["keys"] as? String ?? "")
+        case "scroll": try scroll(a)
+        default: throw Fail(text: "Unknown action.")
+        }
+        try going()
+        return [:]
+    }
+
+    private func going() throws {
+        if stopped { throw Fail(text: "Stopped with Esc.", stopped: true) }
+        if !working { throw Fail(text: "No job is running.", stopped: true) }
+    }
+
+    private func tell() {
+        guard Date().timeIntervalSince(shown) > 2 else { return }
+        shown = Date()
+        DispatchQueue.main.async { self.note?("A.T.L.A.S. is driving · Esc stops") }
+    }
+
+    private static let offLimits = ["com.apple.terminal", "com.googlecode.iterm2", "dev.warp.warp", "com.mitchellh.ghostty", "net.kovidgoyal.kitty", "org.alacritty", "io.alacritty", "co.zeit.hyper",
+                                    "com.apple.keychainaccess", "com.apple.passwords", "com.1password", "com.agilebits.onepassword", "com.bitwarden", "com.lastpass", "com.dashlane", "com.apple.scripteditor", "com.apple.automator"]
+    private func allowed(_ bundle: String?) throws {
+        let id = (bundle ?? "").lowercased()
+        if ComputerControl.offLimits.contains(where: { id.hasPrefix($0) }) { throw Fail(text: "That app is off limits: terminals, script editors and password managers are yours alone.") }
+    }
+
+    private func front() throws -> NSRunningApplication {
+        guard let app = DispatchQueue.main.sync(execute: { NSWorkspace.shared.frontmostApplication }) else { throw Fail(text: "No app is in front.") }
+        try allowed(app.bundleIdentifier)
+        return app
+    }
+
+    // ====================================================================== seeing
+
+    private static let roles: [String: String] = [
+        "AXButton": "button", "AXLink": "link", "AXTextField": "field", "AXTextArea": "text box", "AXComboBox": "field", "AXCheckBox": "checkbox", "AXRadioButton": "option",
+        "AXPopUpButton": "menu", "AXMenuButton": "menu", "AXMenuItem": "menu item", "AXMenuBarItem": "menu", "AXSlider": "slider", "AXDisclosureTriangle": "arrow",
+        "AXRow": "row", "AXCell": "row", "AXStaticText": "text", "AXHeading": "text", "AXImage": "image",
+    ]
+    private static let chromium = ["com.google.chrome", "com.microsoft.edgemac", "com.brave.browser", "company.thebrowser", "com.operasoftware", "com.vivaldi", "org.chromium"]
+    private static let wanted = ["AXRole", "AXSubrole", "AXTitle", "AXDescription", "AXValue", "AXPosition", "AXSize", "AXChildren", "AXEnabled", "AXPlaceholderValue"] as CFArray
+
+    private struct Node { var role = "", sub = "", title = "", about = "", value = "", hint = "", rect = CGRect.null, kids: [AXUIElement] = [], enabled = true }
+
+    private func node(_ e: AXUIElement) -> Node {
+        var n = Node(), raw: CFArray?
+        guard AXUIElementCopyMultipleAttributeValues(e, ComputerControl.wanted, [], &raw) == .success, let v = raw as? [AnyObject], v.count == 10 else { return n }
+        let s = { (i: Int) -> String in ((v[i] as? String) ?? "").replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces) }
+        n.role = s(0); n.sub = s(1); n.title = s(2); n.about = s(3)
+        n.value = v[4] is String ? s(4) : (v[4] as? NSNumber).map { "\($0)" } ?? ""
+        var p = CGPoint.zero, z = CGSize.zero
+        if CFGetTypeID(v[5]) == AXValueGetTypeID(), CFGetTypeID(v[6]) == AXValueGetTypeID(), AXValueGetValue(v[5] as! AXValue, .cgPoint, &p), AXValueGetValue(v[6] as! AXValue, .cgSize, &z) { n.rect = CGRect(origin: p, size: z) }
+        n.kids = (v[7] as? [AXUIElement]) ?? []
+        n.enabled = (v[8] as? Bool) ?? true
+        n.hint = s(9)
+        return n
+    }
+
+    private func attr(_ e: AXUIElement, _ name: String) -> AnyObject? {
+        var v: AnyObject?
+        return AXUIElementCopyAttributeValue(e, name as CFString, &v) == .success ? v : nil
+    }
+    private func element(_ e: AXUIElement, _ name: String) -> AXUIElement? {
+        guard let v = attr(e, name), CFGetTypeID(v) == AXUIElementGetTypeID() else { return nil }
+        return (v as! AXUIElement)
+    }
+
+    /// The words inside something that has no name of its own, like a row in a list.
+    private func words(_ kids: [AXUIElement], _ depth: Int = 0) -> String {
+        var out: [String] = []
+        for k in kids.prefix(12) {
+            let n = node(k)
+            if n.role == "AXStaticText" || n.role == "AXTextField" { out.append(n.value.isEmpty ? n.title : n.value) }
+            else if depth < 3 { out.append(n.about.isEmpty ? words(n.kids, depth + 1) : n.about) }
+            if out.joined().count > 90 { break }
+        }
+        return out.filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    private func see() throws -> [String: Any] {
+        let app = try front()
+        let root = AXUIElementCreateApplication(app.processIdentifier)
+        AXUIElementSetMessagingTimeout(root, 0.8)
+        // Chrome and apps built on it only describe what's inside them once asked.
+        let id = (app.bundleIdentifier ?? "").lowercased()
+        let asked = ComputerControl.chromium.contains { id.hasPrefix($0) }
+            ? AXUIElementSetAttributeValue(root, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
+            : AXUIElementSetAttributeValue(root, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+        var list = look(root)
+        if asked == .success && list.count < 25 { usleep(500_000); list = look(root) }
+        let window = element(root, "AXFocusedWindow") ?? element(root, "AXMainWindow")
+        return ["app": app.localizedName ?? "", "title": String((window.flatMap { attr($0, "AXTitle") as? String } ?? "").prefix(140)), "items": list]
+    }
+
+    private func look(_ root: AXUIElement) -> [[String: Any]] {
+        items = []
+        guard let window = element(root, "AXFocusedWindow") ?? element(root, "AXMainWindow") ?? (attr(root, "AXWindows") as? [AXUIElement])?.first else { return [] }
+        let focus = element(root, "AXFocusedUIElement")
+        let area = node(window).rect
+        guard area.width > 1 else { return [] }
+        var out: [[String: Any]] = [], texts = 0, visited = 0
+        let end = Date().addingTimeInterval(2)
+        // Reading order: top to bottom, the way the app lists its parts. An open menu comes first.
+        var stack = [window]
+        for k in (attr(root, "AXChildren") as? [AXUIElement]) ?? [] where (attr(k, "AXRole") as? String) == "AXMenu" { stack.append(k) }
+        while let e = stack.popLast(), visited < 5000, out.count < 170, Date() < end {
+            visited += 1
+            let n = node(e)
+            let isMenu = n.role == "AXMenu" || n.role == "AXMenuItem"
+            if !n.rect.isNull && n.rect.width > 0 && !isMenu && !n.rect.intersects(area) { continue }   // scrolled out of view
+            var into = true
+            if let kind = ComputerControl.roles[n.role], n.rect.width > 2, n.rect.height > 2 {
+                let secure = n.sub == "AXSecureTextField"
+                let isField = kind == "field" || kind == "text box"
+                var name = [n.title, n.about, n.hint].first { !$0.isEmpty } ?? ""
+                if name.isEmpty && kind == "text" { name = n.value }
+                if name.isEmpty && !isField { name = words(n.kids) }
+                if name.isEmpty && !isField { name = (attr(e, "AXHelp") as? String) ?? "" }
+                let plain = kind == "text" || kind == "image"
+                if !(plain && (name.isEmpty || texts >= 70)) && !(kind == "row" && name.isEmpty) {
+                    if plain { texts += 1 }
+                    var it: [String: Any] = ["i": items.count, "role": secure ? "password box" : n.sub == "AXSearchField" ? "search box" : kind, "name": String(name.prefix(110)),
+                                             "x": Int((n.rect.midX - area.minX) / area.width * 100), "y": Int((n.rect.midY - area.minY) / area.height * 100)]
+                    if secure { it["value"] = "(hidden)" } else if !plain && !n.value.isEmpty && n.value != name { it["value"] = String(n.value.prefix(300)) }
+                    if !n.enabled { it["off"] = true }
+                    if let f = focus, CFEqual(f, e) { it["focused"] = true }
+                    out.append(it); items.append(e)
+                }
+                into = !["button", "link", "text", "menu item", "option", "checkbox"].contains(kind) || (kind == "menu item" && !n.kids.isEmpty)
+            }
+            if into { stack.append(contentsOf: n.kids.reversed()) }
+        }
+        return out
+    }
+
+    // ====================================================================== doing
+
+    private func source() -> CGEventSource? {
+        let s = CGEventSource(stateID: .combinedSessionState)
+        s?.userData = Paster.tag
+        return s
+    }
+
+    private func target(_ a: [String: Any]) throws -> CGPoint {
+        guard let i = a["i"] as? Int, items.indices.contains(i) else { throw Fail(text: "That isn’t on screen any more. Look again.") }
+        // It may have moved since he looked.
+        let r = node(items[i]).rect
+        guard !r.isNull, r.width > 0 else { throw Fail(text: "That isn’t on screen any more. Look again.") }
+        let p = CGPoint(x: r.midX, y: r.midY)
+        var count: UInt32 = 0
+        guard CGGetDisplaysWithPoint(p, 0, nil, &count) == .success, count > 0 else { throw Fail(text: "That’s scrolled out of view.") }
+        return p
+    }
+
+    /// Slides the pointer over, so you can see where he's going.
+    private func glide(to p: CGPoint) throws {
+        let from = CGEvent(source: nil)?.location ?? p
+        for k in 1...14 {
+            let t = Double(k) / 14, e = t * t * (3 - 2 * t)
+            CGEvent(mouseEventSource: source(), mouseType: .mouseMoved, mouseCursorPosition: CGPoint(x: from.x + (p.x - from.x) * e, y: from.y + (p.y - from.y) * e), mouseButton: .left)?.post(tap: .cghidEventTap)
+            usleep(11_000)
+        }
+        try going()
+    }
+
+    private func click(_ a: [String: Any]) throws {
+        _ = try front()
+        let p = try target(a), right = a["right"] as? Bool ?? false, times = max(1, min(3, a["times"] as? Int ?? 1))
+        try glide(to: p)
+        for n in 1...times {
+            for down in [true, false] {
+                let e = CGEvent(mouseEventSource: source(), mouseType: right ? (down ? .rightMouseDown : .rightMouseUp) : (down ? .leftMouseDown : .leftMouseUp), mouseCursorPosition: p, mouseButton: right ? .right : .left)
+                e?.setIntegerValueField(.mouseEventClickState, value: Int64(n))
+                e?.post(tap: .cghidEventTap)
+                usleep(28_000)
+            }
+        }
+        usleep(260_000)
+    }
+
+    /// Refuses to type while a password box is waiting for it.
+    private func notSecret(_ app: NSRunningApplication) throws {
+        let f = element(AXUIElementCreateApplication(app.processIdentifier), "AXFocusedUIElement")
+        if IsSecureEventInputEnabled() || f.flatMap({ attr($0, "AXSubrole") as? String }) == "AXSecureTextField" { throw Fail(text: "That’s a password box. You type that one yourself.") }
+    }
+
+    private func press(_ code: Int, _ flags: CGEventFlags = []) {
+        for down in [true, false] {
+            let e = CGEvent(keyboardEventSource: source(), virtualKey: CGKeyCode(code), keyDown: down)
+            e?.flags = flags
+            e?.post(tap: .cghidEventTap)
+            usleep(9_000)
+        }
+    }
+
+    private func type(_ text: String) throws {
+        guard !text.isEmpty, text.count <= 4000 else { throw Fail(text: "Nothing to type, or too much at once.") }
+        try notSecret(try front())
+        for (n, line) in text.replacingOccurrences(of: "\r", with: "").components(separatedBy: "\n").enumerated() {
+            if n > 0 { press(36) }
+            var rest = Array(line.utf16)[...]
+            while !rest.isEmpty {
+                try going()
+                var take = min(12, rest.count)
+                if take < rest.count, UTF16.isLeadSurrogate(rest[rest.startIndex + take - 1]) { take -= 1 }   // don't split an emoji
+                let part = Array(rest.prefix(take))
+                rest = rest.dropFirst(take)
+                for down in [true, false] {
+                    let e = CGEvent(keyboardEventSource: source(), virtualKey: 0, keyDown: down)
+                    e?.flags = []
+                    e?.keyboardSetUnicodeString(stringLength: part.count, unicodeString: part)
+                    e?.post(tap: .cghidEventTap)
+                }
+                usleep(14_000)
+            }
+        }
+        usleep(150_000)
+    }
+
+    private static let codes: [String: Int] = [
+        "enter": 36, "return": 36, "tab": 48, "space": 49, "escape": 53, "esc": 53, "backspace": 51, "delete": 117, "up": 126, "down": 125, "left": 123, "right": 124, "home": 115, "end": 119, "pageup": 116, "pagedown": 121,
+        "a": 0, "b": 11, "c": 8, "d": 2, "e": 14, "f": 3, "g": 5, "h": 4, "i": 34, "j": 38, "k": 40, "l": 37, "m": 46, "n": 45, "o": 31, "p": 35, "q": 12, "r": 15, "s": 1, "t": 17, "u": 32, "v": 9, "w": 13, "x": 7, "y": 16, "z": 6,
+        "0": 29, "1": 18, "2": 19, "3": 20, "4": 21, "5": 23, "6": 22, "7": 26, "8": 28, "9": 25, "-": 27, "=": 24, ",": 43, ".": 47, "/": 44, "[": 33, "]": 30, "f1": 122, "f2": 120, "f3": 99, "f4": 118, "f5": 96, "f6": 97, "f11": 103, "f12": 111,
+    ]
+
+    private func keys(_ combo: String) throws {
+        let parts = combo.lowercased().replacingOccurrences(of: " ", with: "").components(separatedBy: "+").filter { !$0.isEmpty }
+        var flags: CGEventFlags = [], code: Int?
+        for p in parts {
+            switch p {
+            case "mod", "cmd", "command", "meta": flags.insert(.maskCommand)
+            case "ctrl", "control": flags.insert(.maskControl)
+            case "alt", "option", "opt": flags.insert(.maskAlternate)
+            case "shift": flags.insert(.maskShift)
+            default: code = ComputerControl.codes[p]
+            }
+        }
+        guard let k = code else { throw Fail(text: "I don’t know the keys “\(combo.prefix(30))”.") }
+        if k == 49 && !flags.isDisjoint(with: [.maskCommand, .maskAlternate]) { throw Fail(text: "Use open to start an app.") }
+        try notSecret(try front())
+        press(k, flags)
+        usleep(280_000)
+    }
+
+    private func scroll(_ a: [String: Any]) throws {
+        let app = try front()
+        var p = CGPoint.zero
+        if a["i"] is Int { p = try target(a) }
+        else if let w = element(AXUIElementCreateApplication(app.processIdentifier), "AXFocusedWindow") { let r = node(w).rect; p = CGPoint(x: r.midX, y: r.midY) }
+        try glide(to: p)
+        let up = (a["to"] as? String) == "up"
+        for _ in 0..<10 {
+            CGEvent(scrollWheelEvent2Source: source(), units: .pixel, wheelCount: 1, wheel1: up ? 55 : -55, wheel2: 0, wheel3: 0)?.post(tap: .cghidEventTap)
+            usleep(12_000)
+        }
+        usleep(260_000)
+    }
+
+    private func open(_ a: [String: Any]) throws {
+        let before = DispatchQueue.main.sync { NSWorkspace.shared.frontmostApplication?.processIdentifier }
+        if let raw = a["url"] as? String {
+            let text = raw.contains("://") ? raw : "https://" + raw
+            guard let u = URL(string: text), let s = u.scheme?.lowercased(), s == "https" || s == "http", u.host != nil else { throw Fail(text: "That isn’t a web address.") }
+            DispatchQueue.main.sync { _ = NSWorkspace.shared.open(u) }
+            usleep(1_600_000)
+            return
+        }
+        let name = (a["app"] as? String ?? "").lowercased().trimmingCharacters(in: .whitespaces)
+        guard name.count > 1 else { throw Fail(text: "Open what?") }
+        let fm = FileManager.default
+        var found: [(String, URL)] = []
+        for dir in ["/Applications", "/System/Applications", "/System/Applications/Utilities", "/Applications/Utilities", NSHomeDirectory() + "/Applications", "/System/Library/CoreServices"] {
+            for f in (try? fm.contentsOfDirectory(atPath: dir)) ?? [] {
+                let path = dir + "/" + f
+                if f.hasSuffix(".app") { found.append((String(f.dropLast(4)).lowercased(), URL(fileURLWithPath: path))) }
+                else if dir == "/Applications", let inner = try? fm.contentsOfDirectory(atPath: path) { for g in inner where g.hasSuffix(".app") { found.append((String(g.dropLast(4)).lowercased(), URL(fileURLWithPath: path + "/" + g))) } }
+            }
+        }
+        // The exact name first, then the shortest one that contains it: "chrome" is Google Chrome.
+        guard let app = found.first(where: { $0.0 == name }) ?? found.filter({ $0.0.contains(name) }).min(by: { $0.0.count < $1.0.count }) else { throw Fail(text: "There’s no app called \(name) on this Mac.") }
+        try allowed(Bundle(url: app.1)?.bundleIdentifier)
+        let c = NSWorkspace.OpenConfiguration()
+        c.activates = true
+        let done = DispatchSemaphore(value: 0)
+        var opened: NSRunningApplication?
+        NSWorkspace.shared.openApplication(at: app.1, configuration: c) { r, _ in opened = r; done.signal() }
+        guard done.wait(timeout: .now() + 12) == .success, let r = opened else { throw Fail(text: "\(name) wouldn’t open.") }
+        for _ in 0..<40 {
+            usleep(100_000)
+            if DispatchQueue.main.sync(execute: { NSWorkspace.shared.frontmostApplication?.processIdentifier }) == r.processIdentifier { break }
+        }
+        usleep(before == r.processIdentifier ? 200_000 : 700_000)
+    }
+}

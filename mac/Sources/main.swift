@@ -4,7 +4,7 @@ import AVFoundation
 import ServiceManagement
 
 final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
-    static let version = "3.0.0"
+    static let version = "3.1.0"
     enum State { case idle, holding, locked, working }
 
     let s = Settings.shared
@@ -28,6 +28,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var coachPanel: CoachPanel?
     var coach: CoachSession?
     var permissionTimer: Timer?
+    let computer = ComputerControl(coachKey: { Settings.shared.coachKey }, coachUrl: { Settings.shared.coachUrl })
 
     func applicationDidFinishLaunching(_ n: Notification) {
         Log.write("start \(AppController.version)")
@@ -46,6 +47,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         rec.level = { [weak self] l in DispatchQueue.main.async { self?.overlay.setLevel(l) } }
         overlay.cancelClicked = { [weak self] in self?.cancel() }
         overlay.stopClicked = { [weak self] in self?.finish() }
+
+        hook.stopComputer = { [weak self] in self?.computer.escape() ?? false }
+        computer.note = { [weak self] t in if self?.state == .idle { self?.overlay.showMessage(t, ms: 2600) } }
+        computer.start()
 
         startHookWhenAllowed()
         AVCaptureDevice.requestAccess(for: .audio) { _ in }

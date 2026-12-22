@@ -18,6 +18,8 @@ namespace Utter
         /// <summary>Right Shift tapped on its own (not used for a capital letter): toggles the live coach.</summary>
         public event Action CoachTapped;
         public volatile bool CoachKeyEnabled = true;
+        /// <summary>Stops A.T.L.A.S. when he's using the computer. True when there was something to stop.</summary>
+        public Func<bool> StopComputer;
         public event Action<int> Captured;    // next key pressed while capturing (key picker)
 
         readonly Dispatcher _ui;
@@ -116,6 +118,8 @@ namespace Utter
 
             if (down)
             {
+                var stop = StopComputer;
+                if (vk == Keys.Escape && stop != null && stop()) { _swallowUpOf = vk; return new IntPtr(1); }
                 if (vk == Keys.Escape && SwallowEscape) { Post(Escape); return new IntPtr(1); }
                 // Another key while the hotkey is held: the user is doing a shortcut, not dictating.
                 if (_hotDown && Keys.IsModifier(hot)) Post(Chord);

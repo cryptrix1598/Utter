@@ -4,7 +4,7 @@ name: Build Utter.exe
 # made without a PC. Download it from the run's "Artifacts" section.
 on:
   push:
-    paths: ['app/**', 'vendor/**', 'mac/test/coach/server.py', '.github/workflows/build.yml']
+    paths: ['app/**', 'vendor/**', 'mac/test/coach/server.py', 'mac/test/computer/drive.py', '.github/workflows/build.yml']
   workflow_dispatch:
 
 jobs:
@@ -20,6 +20,25 @@ jobs:
           name: Utter-exe
           path: app/dist/Utter.exe
           retention-days: 30
+      - name: Let A.T.L.A.S. use the computer
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\Utter" | Out-Null
+          'setupDone=1', 'coachKey=coach_test1234567890' | Set-Content "$env:LOCALAPPDATA\Utter\settings.ini"
+          Start-Process app\dist\Utter.exe -ArgumentList '--background'
+          $env:PYTHONIOENCODING = 'utf-8'
+          python mac\test\computer\drive.py coach_test1234567890; $r = $LASTEXITCODE
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [Windows.Forms.SystemInformation]::VirtualScreen; $m = New-Object Drawing.Bitmap $b.Width, $b.Height
+          [Drawing.Graphics]::FromImage($m).CopyFromScreen($b.Location, [Drawing.Point]::Empty, $b.Size); $m.Save("$PWD\screen.png")
+          Get-ChildItem "$env:LOCALAPPDATA\Utter\*" -Include *.txt, *.log | Get-Content | Select-String computer
+          Stop-Process -Name Utter -Force -ErrorAction SilentlyContinue
+          Stop-Process -Name notepad, msedge -Force -ErrorAction SilentlyContinue
+          Remove-Item "$env:LOCALAPPDATA\Utter\settings.ini"
+          exit $r
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: computer-screen, path: screen.png }
       - name: Time the live coach
         shell: powershell
         run: |
@@ -36,7 +55,7 @@ jobs:
           }
           $csc = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -prerelease -products * -find 'MSBuild\**\Bin\Roslyn\csc.exe' | Select-Object -First 1
           $ref = "${env:ProgramFiles(x86)}\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.8"
-          $refs = 'mscorlib','System','System.Core','System.Xaml','WindowsBase','PresentationCore','PresentationFramework','System.Windows.Forms','System.Drawing','System.IO.Compression','System.IO.Compression.FileSystem' | ForEach-Object { "-r:$ref\$_.dll" }
+          $refs = 'mscorlib','System','System.Core','System.Xaml','WindowsBase','PresentationCore','PresentationFramework','System.Windows.Forms','System.Drawing','System.IO.Compression','System.IO.Compression.FileSystem','System.Web.Extensions','UIAutomationClient','UIAutomationTypes','Microsoft.CSharp' | ForEach-Object { "-r:$ref\$_.dll" }
           & $csc -noconfig -nostdlib -nologo -langversion:latest -platform:x64 -optimize '-nowarn:649,169,414,1701' @refs -target:exe -main:Utter.CoachTest "-out:$n\CoachTest.exe" (Get-ChildItem src\*.cs).FullName test\CoachTest.cs
           $srv = Start-Process python -ArgumentList '..\mac\test\coach\server.py' -RedirectStandardOutput server.txt -NoNewWindow -PassThru
           Start-Sleep 2

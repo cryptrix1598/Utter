@@ -19,7 +19,7 @@ if (-not (Test-Path (Join-Path $whisper 'whisper.dll'))) {
 
 New-Item -ItemType Directory -Force $build, $dist | Out-Null
 $refs = 'mscorlib','System','System.Core','System.Xaml','WindowsBase','PresentationCore','PresentationFramework',
-        'System.Windows.Forms','System.Drawing','System.IO.Compression','System.IO.Compression.FileSystem' | ForEach-Object { "-r:$ref\$_.dll" }
+        'System.Windows.Forms','System.Drawing','System.IO.Compression','System.IO.Compression.FileSystem','System.Web.Extensions','UIAutomationClient','UIAutomationTypes','Microsoft.CSharp' | ForEach-Object { "-r:$ref\$_.dll" }
 $common = @('-noconfig','-nostdlib','-nologo','-langversion:latest','-platform:x64','-optimize','-warnaserror-','-nowarn:649,169,414,1701') + $refs
 
 # 1. Native payload

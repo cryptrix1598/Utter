@@ -45,6 +45,8 @@ final class KeyHook {
     var coachEnabled = true
     var pressed: (() -> Void)?, released: (() -> Void)?, chord: (() -> Void)?, escape: (() -> Void)?, coachTapped: (() -> Void)?
     var captured: ((Int) -> Void)?
+    /// Stops A.T.L.A.S. when he's using the computer. True when there was something to stop.
+    var stopComputer: (() -> Bool)?
     private(set) var hotDown = false
     private var tap: CFMachPort?
     private var coachDown = false, coachClean = false, coachAt: CGEventTimestamp = 0
@@ -116,6 +118,7 @@ final class KeyHook {
             return Keys.isModifier(k) ? pass : nil
         }
         if down {
+            if k == Keys.escape && stopComputer?() == true { swallowUpOf = k; return nil }
             if k == Keys.escape && swallowEscape { escape?(); return nil }
             if hotDown && Keys.isModifier(hotkey) { chord?() }
         }

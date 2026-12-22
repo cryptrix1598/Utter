@@ -12,6 +12,7 @@ Whatever you do for the Mac app, do for the Windows app too, and the other way a
 | Speech engine and models | `src/Whisper.cs`, `src/Models.cs`, `src/Gpu.cs` | `Sources/Whisper.swift` |
 | Microphone | `src/Recorder.cs` | `Sources/Audio.swift` |
 | Dictation key, typing | `src/KeyHook.cs`, `src/Keys.cs`, `src/Paster.cs` | `Sources/Keys.swift`, `Sources/Paster.swift` |
+| A.T.L.A.S. using the computer | `src/Computer.cs` | `Sources/Computer.swift` |
 | Main window | `src/MainWindow.cs`, `ui/*.xaml` | `Sources/MainView.swift` |
 | Coach timing test | `test/CoachTest.cs` | `test/coach/main.swift` |
 | CI | `.github/workflows/build.yml` | `.github/workflows/mac.yml` |
@@ -24,4 +25,5 @@ Keep the version number the same in both, and update both downloads in `website/
 - Mac pushes build on an Intel runner, which makes the same universal app but is too slow for useful timings. For real ones, run the Mac workflow by hand with `apple_silicon` on; the wait can be long.
 - `whisper` on Windows keeps its full 30-second window on purpose (`FitWindow = false`): shortening it made the largest model repeat itself.
 - The live coach talks to AIOS2's `/api/coach/live`. Its answers stream as one JSON object per line. Older versions of the app get a single JSON reply, so don't break that.
+- A.T.L.A.S. (a page in AIOS2) drives the computer through a small local server in both apps, port 47600. It must keep refusing other websites, wrong keys, password boxes and terminals, and Esc must always stop it. `mac/test/computer/drive.py` checks all of that against both.
 - `main` is live: the website deploys from it. Push there only after the owner says so.

@@ -14,7 +14,7 @@ namespace Utter
 {
     internal sealed partial class App
     {
-        public const string Version = "3.0.0";
+        public const string Version = "3.1.0";
 
         enum State { Idle, Holding, Locked, Working }
 
@@ -22,6 +22,7 @@ namespace Utter
         Dispatcher _ui;
         Settings _s;
         KeyHook _hook;
+        ComputerControl _computer;
         Recorder _rec;
         Overlay _overlay;
         MainWindow _main;
@@ -136,7 +137,12 @@ namespace Utter
             _hook.Captured += OnCaptured;
             _hook.CoachKeyEnabled = _s.CoachEnabled;
             _hook.CoachTapped += ToggleCoach;
-            if (!args.Contains("--snapshot")) _hook.Start();
+            _computer = new ComputerControl(() => _s.CoachKey, () => _s.CoachUrl)
+            {
+                Note = t => _ui.BeginInvoke(new Action(() => { if (_state == State.Idle) _overlay.ShowMessage(t, 2600); })),
+            };
+            _hook.StopComputer = _computer.Escape;
+            if (!args.Contains("--snapshot")) { _hook.Start(); _computer.Start(); }
 
             _watchdog = new DispatcherTimer(DispatcherPriority.Normal, _ui) { Interval = TimeSpan.FromMilliseconds(120) };
             _watchdog.Tick += Watchdog;
@@ -707,6 +713,7 @@ namespace Utter
             try { Cancel(); } catch { }
             try { _tray.Visible = false; _tray.Dispose(); } catch { }
             try { _hook.Dispose(); } catch { }
+            try { _computer.Dispose(); } catch { }
             CancelDownload();
             if (_gpuCts != null) { _gpuCts.Cancel(); _gpuCts = null; }
             if (_restartTimer != null) _restartTimer.Stop();
