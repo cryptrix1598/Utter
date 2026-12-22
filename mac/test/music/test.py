@@ -90,7 +90,7 @@ ok('pauses', (do('pause'), time.sleep(.4), do('now'))[2]['playing'] is False)
 ok('plays on', (do('resume'), time.sleep(.4), do('now'))[2]['playing'] is True)
 if not MAC:
     open(os.path.join(os.path.dirname(sys.argv[2]), 'wait'), 'w').close()   # a Spotify that shows the song and waits
-    r = do('play', track=ONE)
+    r = do('play', track=ONE, title='Song ' + ONE[-4:] + ' (feat. Someone)')
     ok('presses the song\'s own play button', r.get('title') == 'Song ' + ONE[-4:], r)
 do('off')
 ok('switch off', do('now')['ok'] is False)

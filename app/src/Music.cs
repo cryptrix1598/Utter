@@ -62,7 +62,7 @@ namespace Utter
                     case "play":
                         var id = (a.TryGetValue("track", out v) ? v as string : null) ?? "";
                         if (!Regex.IsMatch(id, "^[A-Za-z0-9]{22}$")) throw No("That isn’t a Spotify song.");
-                        Play(id);
+                        Play(id, (a.TryGetValue("title", out v) ? v as string : null) ?? "");
                         return Now();
                     case "pause": if (Playing(Title())) Send(PlayPause); return none;
                     case "resume": if (!Playing(Title())) Send(PlayPause); return none;
@@ -131,7 +131,8 @@ namespace Utter
 
         const int PlayPause = 14;
 
-        void Play(string id)
+        /// <summary>`title` is what the song is called, to tell it from whatever was already on.</summary>
+        void Play(string id, string title)
         {
             using (var k = Microsoft.Win32.Registry.ClassesRoot.OpenSubKey("spotify")) if (k == null) throw No("Spotify isn’t installed on this PC.");
             var before = Native.GetForegroundWindow();
@@ -145,11 +146,19 @@ namespace Utter
                 Thread.Sleep(120);
                 PutAway(before);
                 var t = Title();
-                // The title is the song while one plays. The same song again never changes it, so give that one a moment.
-                if (Playing(t) && (t != was || clock.ElapsedMilliseconds > 2500)) return;
-                if (!pressed && clock.ElapsedMilliseconds > (cold ? 9000 : 2500)) pressed = PressPlay();
+                // The window is named after the song while one plays.
+                if (Playing(t) && (t != was || Same(t, title))) return;
+                if (!pressed && clock.ElapsedMilliseconds > (cold ? 9000 : 1500)) pressed = PressPlay(title);
             }
             throw No("Spotify opened the song but won’t start it. Check that it’s signed in.");
+        }
+
+        /// <summary>Whether a longer text has this song's name in it, leaving out "(feat. …)" and punctuation.</summary>
+        static bool Same(string text, string title)
+        {
+            Func<string, string> plain = s => Regex.Replace(s.ToLowerInvariant(), @"[^\p{L}\p{N}]+", "");
+            var t = plain(Regex.Replace(title, @"\s*[\(\[].*$", ""));
+            return t != "" && plain(text).Contains(t);
         }
 
         /// <summary>Opening a link brings Spotify to the front. Put it away, so the screen stays his.</summary>
@@ -162,14 +171,14 @@ namespace Utter
         }
 
         /// <summary>Some versions show the song and wait. Its own play button is named after it; the one in the bottom bar isn't.</summary>
-        static bool PressPlay()
+        static bool PressPlay(string title)
         {
             try
             {
                 var root = AutomationElement.FromHandle(Hwnd());
                 var all = root.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button));
                 var play = all.Cast<AutomationElement>().Where(b => b.Current.Name.StartsWith("Play", StringComparison.OrdinalIgnoreCase) && !b.Current.Name.StartsWith("Playlist", StringComparison.OrdinalIgnoreCase)).ToList();
-                var b1 = play.FirstOrDefault(b => b.Current.Name.Length > 5) ?? play.FirstOrDefault();
+                var b1 = play.FirstOrDefault(b => Same(b.Current.Name, title)) ?? play.FirstOrDefault(b => b.Current.Name.Length == 4) ?? play.FirstOrDefault();
                 if (b1 == null) return false;
                 ((InvokePattern)b1.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
                 return true;
