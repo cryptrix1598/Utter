@@ -88,3 +88,6 @@ jobs:
           $p = Get-Process Utter -ErrorAction SilentlyContinue
           if (-not $p) { 'Utter did not stay open'; exit 1 }
           $p | ForEach-Object { "APP OPEN $($_.Path) responding=$($_.Responding) version=$($_.FileVersion)" }
+          $w = $p | Where-Object { $_.MainWindowHandle -ne 0 }
+          if (-not $w -or -not $w.Responding) { 'The window is not up and answering'; exit 1 }
+          'LOG'; Get-ChildItem $env:LOCALAPPDATA,$env:APPDATA -Recurse -Filter log.txt -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match 'Utter' } | ForEach-Object { Get-Content $_.FullName }

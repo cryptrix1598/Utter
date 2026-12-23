@@ -4,7 +4,7 @@ import AVFoundation
 import ServiceManagement
 
 final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
-    static let version = "3.1.0"
+    static let version = "3.1.1"
     enum State { case idle, holding, locked, working }
 
     let s = Settings.shared
@@ -28,14 +28,23 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var coachPanel: CoachPanel?
     var coach: CoachSession?
     var permissionTimer: Timer?
+    /// macOS services that can be slow to answer. Never ask them on the main thread: the window freezes until they do.
+    private let audioQ = DispatchQueue(label: "utter.mics", qos: .userInitiated), loginQ = DispatchQueue(label: "utter.login")
     let computer = ComputerControl(coachKey: { Settings.shared.coachKey }, coachUrl: { Settings.shared.coachUrl })
 
     func applicationDidFinishLaunching(_ n: Notification) {
-        Log.write("start \(AppController.version)")
+        let atLogin = AppController.openedAtLogin
+        Log.write("start \(AppController.version)\(atLogin ? " at login" : "")")
+        watchMain()
         buildMenu()
         buildEditMenu()
         buildWindow()
         wireUI()
+        // The window comes first. There's no Dock icon, so without it opening Utter looks like nothing happened.
+        ui.page = s.setupDone ? .home : .setup
+        ui.permissionsOK = KeyHook.trusted
+        if !atLogin || !s.setupDone { showWindow() }
+        Log.write("window up")
 
         hook.hotkey = s.hotkey
         hook.pressed = { [weak self] in self?.onPressed() }
@@ -52,14 +61,57 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         computer.note = { [weak self] t in if self?.state == .idle { self?.overlay.showMessage(t, ms: 2600) } }
         computer.start()
 
-        startHookWhenAllowed()
-        AVCaptureDevice.requestAccess(for: .audio) { _ in }
+        renewAccess()
+        audioQ.async { AVCaptureDevice.requestAccess(for: .audio) { _ in } }
         applyLogin(s.openAtLogin)
         prepareModel()
         refreshSettings()
-        ui.page = s.setupDone ? .home : .setup
-        if !s.setupDone { showWindow() }
+        Log.write("launched")
         if CommandLine.arguments.contains("--coach") { toggleCoach() }   // used by the build's own test
+    }
+
+    /// Opened by macOS when he signed in, not by him.
+    static var openedAtLogin: Bool {
+        guard let e = NSAppleEventManager.shared().currentAppleEvent, e.eventID == AEEventID(kAEOpenApplication) else { return false }
+        return e.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue == OSType(keyAELaunchedAsLogInItem)
+    }
+
+    /// For the first two minutes, notes in the log whenever the window stops answering, and for how long.
+    func watchMain() {
+        let t = Thread {
+            let end = Date().addingTimeInterval(120)
+            while Date() < end {
+                let sent = Date(), back = DispatchSemaphore(value: 0)
+                DispatchQueue.main.async { back.signal() }
+                if back.wait(timeout: .now() + 1.5) == .timedOut {
+                    Log.write("frozen")
+                    back.wait()
+                    Log.write(String(format: "answering again after %.1f s", Date().timeIntervalSince(sent)))
+                }
+                Thread.sleep(forTimeInterval: 1)
+            }
+        }
+        t.name = "Utter watch"
+        t.start()
+    }
+
+    /// To macOS an update is a different app. The old permission still looks switched on, but it no longer works and
+    /// the dictation key goes dead. Clearing Utter's own entry lets macOS ask again.
+    func renewAccess() {
+        let updated = s.lastVersion != AppController.version
+        s.lastVersion = AppController.version
+        guard updated, s.setupDone, !KeyHook.trusted else { return startHookWhenAllowed() }
+        DispatchQueue.global(qos: .userInitiated).async {
+            for service in CGPreflightScreenCaptureAccess() ? ["Accessibility"] : ["Accessibility", "ScreenCapture"] {
+                let p = Process()
+                p.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+                p.arguments = ["reset", service, Bundle.main.bundleIdentifier ?? "app.utter.mac"]
+                p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
+                do { try p.run(); p.waitUntilExit(); Log.write("asked again for \(service): \(p.terminationStatus)") }
+                catch { Log.write("tccutil: \(error.localizedDescription)") }
+            }
+            DispatchQueue.main.async { KeyHook.askForAccess(); self.startHookWhenAllowed() }
+        }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool { showWindow(); return false }
@@ -142,7 +194,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func refreshSettings() {
-        ui.hotkey = s.hotkey; ui.model = s.model; ui.mic = s.microphone; ui.mics = Recorder.devices()
+        ui.hotkey = s.hotkey; ui.model = s.model; ui.mic = s.microphone;
+        audioQ.async { [weak self] in
+            let mics = Recorder.devices()
+            DispatchQueue.main.async { self?.ui.mics = mics }
+        }
         ui.openAtLogin = s.openAtLogin; ui.trailingSpace = s.trailingSpace; ui.permissionsOK = KeyHook.trusted
         updateStatus()
     }
@@ -154,8 +210,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func applyLogin(_ on: Bool) {
-        do { if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() } }
-        catch { Log.write("login item: \(error.localizedDescription)") }
+        loginQ.async {
+            do { if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() } }
+            catch { Log.write("login item: \(error.localizedDescription)") }
+        }
     }
 
     /// The key tap needs Accessibility; keep checking until it's allowed.

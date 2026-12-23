@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -14,7 +15,7 @@ namespace Utter
 {
     internal sealed partial class App
     {
-        public const string Version = "3.1.0";
+        public const string Version = "3.1.1";
 
         enum State { Idle, Holding, Locked, Working }
 
@@ -162,9 +163,11 @@ namespace Utter
             ListenForSignals();
             PrepareModel();
 
-            _main.SetSettings(_s, SafeMics());
+            _main.SetSettings(_s, _mics);
             if (!_s.SetupDone) { _main.ShowPage("SetupPage"); _main.Show(); }
             else if (!args.Contains("--background")) ShowHome();
+            FindMics();
+            WatchWindow();
 
             _app.Run();
         }
@@ -658,11 +661,47 @@ namespace Utter
 
         void ShowHome()
         {
-            _main.SetSettings(_s, SafeMics());
+            _main.SetSettings(_s, _mics);
+            FindMics();
             _main.SetRecent(_recent);
             if (_main.Page == null || _s.SetupDone) _main.ShowPage(_s.SetupDone ? "HomePage" : "SetupPage");
             UpdateStatus();
             _main.Show();
+        }
+
+        List<string> _mics = new List<string>();
+
+        /// <summary>Windows' audio service can be slow to answer. Asked on the UI thread, it freezes the window until it does.</summary>
+        void FindMics()
+        {
+            Task.Run(() => SafeMics()).ContinueWith(t => _ui.BeginInvoke(new Action(() =>
+            {
+                if (_mics.SequenceEqual(t.Result)) return;
+                _mics = t.Result;
+                _main.SetMics(_s, _mics);
+            })));
+        }
+
+        /// <summary>For the first two minutes, notes in the log whenever the window stops answering, and for how long.</summary>
+        void WatchWindow()
+        {
+            new Thread(() =>
+            {
+                var up = Stopwatch.StartNew();
+                while (up.Elapsed.TotalSeconds < 120)
+                {
+                    var sent = Stopwatch.StartNew();
+                    var back = new ManualResetEventSlim();
+                    _ui.BeginInvoke(DispatcherPriority.Input, new Action(back.Set));
+                    if (!back.Wait(1500))
+                    {
+                        Log.Write("frozen");
+                        back.Wait();
+                        Log.Write("answering again after " + sent.Elapsed.TotalSeconds.ToString("0.0") + " s");
+                    }
+                    Thread.Sleep(1000);
+                }
+            }) { IsBackground = true, Name = "Utter watch" }.Start();
         }
 
         static List<string> SafeMics()

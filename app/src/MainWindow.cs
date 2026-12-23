@@ -258,14 +258,22 @@ namespace Utter
             E<System.Windows.Shapes.Ellipse>("StatusHalo").Fill = new SolidColorBrush(c);
         }
 
-        public void SetSettings(Settings s, List<string> mics)
+        public void SetMics(Settings s, List<string> mics)
         {
+            bool q = _quiet;
             _quiet = true;
             var box = E<ComboBox>("MicBox");
             box.Items.Clear();
             box.Items.Add("Windows default");
             foreach (var m in mics) box.Items.Add(m);
             box.SelectedIndex = s.Microphone >= 0 && s.Microphone < mics.Count ? s.Microphone + 1 : 0;
+            _quiet = q;
+        }
+
+        public void SetSettings(Settings s, List<string> mics)
+        {
+            SetMics(s, mics);
+            _quiet = true;
             E<CheckBox>("StartupBox").IsChecked = s.StartWithWindows;
             E<CheckBox>("SpaceBox").IsChecked = s.TrailingSpace;
             RefreshModels(s.Model);

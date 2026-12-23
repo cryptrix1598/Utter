@@ -12,6 +12,8 @@ final class Settings {
     var openAtLogin: Bool { get { d.object(forKey: "openAtLogin") as? Bool ?? true } set { d.set(newValue, forKey: "openAtLogin") } }
     var trailingSpace: Bool { get { d.object(forKey: "trailingSpace") as? Bool ?? true } set { d.set(newValue, forKey: "trailingSpace") } }
     var setupDone: Bool { get { d.bool(forKey: "setupDone") } set { d.set(newValue, forKey: "setupDone") } }
+    /// The version that ran last, so an update can be told apart from an ordinary start.
+    var lastVersion: String { get { d.string(forKey: "lastVersion") ?? "" } set { d.set(newValue, forKey: "lastVersion") } }
     var coachKey: String { get { d.string(forKey: "coachKey") ?? "" } set { d.set(newValue, forKey: "coachKey") } }
     var coachUrl: String { get { d.string(forKey: "coachUrl") ?? "https://aios2-cloud.vercel.app" } set { d.set(newValue, forKey: "coachUrl") } }
 }
