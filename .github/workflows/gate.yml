@@ -15,17 +15,20 @@ jobs:
           swiftc mac/test/launch.swift -o launchtest
           defaults write app.utter.mac setupDone -bool true
           state() { ps -axo pid,stat,etime,comm | grep "[U]tter.app" || echo "  no Utter process"; }
-          echo "== 1. downloaded with a browser"
-          curl -sL https://utter-gilt.vercel.app/downloads/Utter-mac.zip -o dl.zip; ditto -xk dl.zip /Applications
-          Q="0083;$(printf %x $(date +%s));Safari;$(uuidgen)"; xattr -r -w com.apple.quarantine "$Q" /Applications/Utter.app
-          spctl -a -vv /Applications/Utter.app 2>&1 || true
-          (open /Applications/Utter.app 2>&1 & sleep 1); ./launchtest | tail -2; state; screencapture -x 1.png
-          echo "== 2. the full command, over the blocked one"
-          killall Utter 2>/dev/null; curl -L https://utter-gilt.vercel.app/downloads/Utter-mac.zip -o /tmp/u.zip && rm -rf /Applications/Utter.app && ditto -xk /tmp/u.zip /Applications && open /Applications/Utter.app
-          ./launchtest | tail -2; state; xattr -l /Applications/Utter.app; screencapture -x 2.png
-          echo "== 3. only clearing the mark"
-          killall Utter 2>/dev/null; sleep 1; xattr -r -w com.apple.quarantine "$Q" /Applications/Utter.app
-          xattr -dr com.apple.quarantine /Applications/Utter.app; open /Applications/Utter.app; ./launchtest | tail -2; state; screencapture -x 3.png
+          H="$PWD"
+          echo "== a login that is not an admin"
+          sudo sysadminctl -addUser plain -password 'Test-1234-x' >/dev/null 2>&1; sudo createhomedir -c -u plain >/dev/null 2>&1 || true
+          id -Gn plain | tr ' ' '\n' | grep -x admin || echo "plain is not an admin"
+          curl -sL https://utter-gilt.vercel.app/downloads/Utter-mac.zip -o /tmp/u.zip; chmod 644 /tmp/u.zip
+          sudo -u plain -H ditto -xk /tmp/u.zip /Applications 2>&1 | head -2 || true
+          sudo -u plain -H bash -c 'cd; mkdir -p ~/Applications && ditto -xk /tmp/u.zip ~/Applications && ls -d ~/Applications/Utter.app' || true
+          echo "== paused copy in Downloads"
+          mkdir -p ~/Downloads; ditto -xk /tmp/u.zip ~/Downloads
+          xattr -r -w com.apple.quarantine "0083;$(printf %x $(date +%s));Safari;$(uuidgen)" ~/Downloads/Utter.app
+          (open ~/Downloads/Utter.app 2>&1 & sleep 4); state
+          echo "== the line"
+          cd; killall -9 Utter 2>/dev/null; mkdir -p ~/Applications && curl -L https://utter-gilt.vercel.app/downloads/Utter-mac.zip -o ~/Applications/u.zip && rm -rf ~/Applications/Utter.app && ditto -xk ~/Applications/u.zip ~/Applications && rm ~/Applications/u.zip && open ~/Applications/Utter.app
+          cd "$H"; ./launchtest | tail -2; state; ls -A ~/Applications; screencapture -x 1.png
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "gate-${{ matrix.os }}", path: "*.png" }
