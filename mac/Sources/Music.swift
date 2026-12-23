@@ -80,7 +80,11 @@ final class Music {
 
     // ====================================================================== asking Spotify
 
-    private var running: Bool { !NSRunningApplication.runningApplications(withBundleIdentifier: Music.spotify).isEmpty }
+    /// The Spotify that Utter opened. The Mac's list of open apps can take a moment to include it.
+    private var opened: pid_t = 0
+    private var running: Bool {
+        !NSRunningApplication.runningApplications(withBundleIdentifier: Music.spotify).isEmpty || (opened > 0 && kill(opened, 0) == 0)
+    }
 
     private func open() throws {
         if running { return }
@@ -88,9 +92,10 @@ final class Music {
         let how = NSWorkspace.OpenConfiguration()
         how.activates = false
         how.hides = true
-        let up = DispatchSemaphore(value: 0)
-        NSWorkspace.shared.openApplication(at: url, configuration: how) { _, _ in up.signal() }
-        _ = up.wait(timeout: .now() + 20)
+        final class Box { var pid: pid_t = 0 }
+        let up = DispatchSemaphore(value: 0), box = Box()
+        NSWorkspace.shared.openApplication(at: url, configuration: how) { app, _ in box.pid = app?.processIdentifier ?? 0; up.signal() }
+        if up.wait(timeout: .now() + 20) == .success { opened = box.pid }
         for _ in 0..<40 {
             if (try? script("return player state as text")) != nil { return }
             usleep(250_000)
