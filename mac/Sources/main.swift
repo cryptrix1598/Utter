@@ -61,8 +61,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         computer.note = { [weak self] t in if self?.state == .idle { self?.overlay.showMessage(t, ms: 2600) } }
         computer.start()
 
-        renewAccess()
-        audioQ.async { AVCaptureDevice.requestAccess(for: .audio) { _ in } }
+        askForPermissions()
         applyLogin(s.openAtLogin)
         prepareModel()
         refreshSettings()
@@ -97,20 +96,26 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     /// To macOS an update is a different app. The old permission still looks switched on, but it no longer works and
     /// the dictation key goes dead. Clearing Utter's own entry lets macOS ask again.
-    func renewAccess() {
-        let updated = s.lastVersion != AppController.version
+    func askForPermissions() {
+        let updated = s.lastVersion != AppController.version, renew = updated && s.setupDone && !KeyHook.trusted
+        let first = !s.setupDone
         s.lastVersion = AppController.version
-        guard updated, s.setupDone, !KeyHook.trusted else { return startHookWhenAllowed() }
-        DispatchQueue.global(qos: .userInitiated).async {
-            for service in CGPreflightScreenCaptureAccess() ? ["Accessibility"] : ["Accessibility", "ScreenCapture"] {
-                let p = Process()
-                p.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
-                p.arguments = ["reset", service, Bundle.main.bundleIdentifier ?? "app.utter.mac"]
-                p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
-                do { try p.run(); p.waitUntilExit(); Log.write("asked again for \(service): \(p.terminationStatus)") }
-                catch { Log.write("tccutil: \(error.localizedDescription)") }
+        startHookWhenAllowed()
+        audioQ.async {
+            if renew {
+                for service in CGPreflightScreenCaptureAccess() ? ["Accessibility"] : ["Accessibility", "ScreenCapture"] {
+                    let p = Process()
+                    p.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+                    p.arguments = ["reset", service, Bundle.main.bundleIdentifier ?? "app.utter.mac"]
+                    p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
+                    do { try p.run(); p.waitUntilExit(); Log.write("asked again for \(service): \(p.terminationStatus)") }
+                    catch { Log.write("tccutil: \(error.localizedDescription)") }
+                }
             }
-            DispatchQueue.main.async { KeyHook.askForAccess(); self.startHookWhenAllowed() }
+            // One question at a time: the microphone, then the keyboard.
+            AVCaptureDevice.requestAccess(for: .audio) { _ in
+                DispatchQueue.main.async { if (renew || first) && !KeyHook.trusted { KeyHook.askForAccess() } }
+            }
         }
     }
 
@@ -220,7 +225,6 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func startHookWhenAllowed() {
         if KeyHook.trusted && hook.start() { ui.permissionsOK = true; return }
         ui.permissionsOK = false
-        if !s.setupDone { KeyHook.askForAccess() }
         permissionTimer?.invalidate()
         permissionTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] t in
             guard let self = self, KeyHook.trusted, self.hook.start() else { return }

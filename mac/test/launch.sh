@@ -18,5 +18,5 @@ for audio in fine hung; do
 done
 # Closed, then opened again.
 osascript -e 'tell application "Utter" to activate' 2>/dev/null; open /Applications/Utter.app; echo "opened again: $(./launchtest)"
-killall Utter 2>/dev/null; defaults delete app.utter.mac 2>/dev/null
+killall Utter 2>/dev/null; defaults delete app.utter.mac 2>/dev/null; rm -rf /Applications/Utter.app
 exit $r

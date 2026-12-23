@@ -10,8 +10,12 @@ while Date().timeIntervalSince(began) < 9 {
         let ax = AXUIElementCreateApplication(app.processIdentifier)
         AXUIElementSetMessagingTimeout(ax, 1)
         var v: CFTypeRef?
+        let sent = Date()
+        let silent = AXUIElementCopyAttributeValue(ax, kAXWindowsAttribute as CFString, &v) == .cannotComplete
         asked += 1
-        if AXUIElementCopyAttributeValue(ax, kAXWindowsAttribute as CFString, &v) == .cannotComplete { frozen += 1 }
+        // An app that's still starting says no at once. A frozen one leaves you waiting the whole second.
+        if silent { print(String(format: "  no answer at %.1fs, after waiting %.2fs", sent.timeIntervalSince(began), Date().timeIntervalSince(sent))) }
+        if silent && Date().timeIntervalSince(sent) > 0.5 { frozen += 1 }
     }
     usleep(150_000)
     RunLoop.current.run(until: Date())

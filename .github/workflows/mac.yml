@@ -31,14 +31,6 @@ jobs:
           name: Utter-mac
           path: mac/dist/Utter-mac.zip
           retention-days: 30
-      - name: Open it after an update
-        run: |
-          mkdir -p old && ditto -x -k website/downloads/Utter-mac.zip old
-          echo "== the version on the website: $(defaults read "$PWD/old/Utter.app/Contents/Info" CFBundleShortVersionString)"; mac/test/launch.sh old/Utter.app || true
-          echo "== this build"; mac/test/launch.sh mac/dist/Utter.app --must
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: launch-screens, path: launch-*.png }
       - name: Let A.T.L.A.S. use the computer
         run: |
           swiftc -O -target $(uname -m)-apple-macos13.0 mac/Sources/{Settings,Keys,Paster,Audio,Music,Computer}.swift mac/test/computer/main.swift \
@@ -91,3 +83,12 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: screenshots, path: window.png }
+      - name: Open it after an update
+        if: always()
+        run: |
+          mkdir -p old && ditto -x -k website/downloads/Utter-mac.zip old
+          echo "== the version on the website: $(defaults read "$PWD/old/Utter.app/Contents/Info" CFBundleShortVersionString)"; mac/test/launch.sh old/Utter.app || true
+          echo "== this build"; mac/test/launch.sh mac/dist/Utter.app --must
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: launch-screens, path: launch-*.png }
