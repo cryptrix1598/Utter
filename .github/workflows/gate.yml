@@ -1,0 +1,31 @@
+name: Open it past Gatekeeper
+on:
+  push:
+    branches: [gate-test]
+jobs:
+  gate:
+    strategy: { fail-fast: false, matrix: { os: [macos-15-intel, macos-latest] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Try each way in
+        run: |
+          sw_vers -productVersion; sudo spctl --global-enable 2>&1 || sudo spctl --master-enable 2>&1 || true; spctl --status || true
+          swiftc mac/test/launch.swift -o launchtest
+          defaults write app.utter.mac setupDone -bool true
+          state() { ps -axo pid,stat,etime,comm | grep "[U]tter.app" || echo "  no Utter process"; }
+          echo "== 1. downloaded with a browser"
+          curl -sL https://utter-gilt.vercel.app/downloads/Utter-mac.zip -o dl.zip; ditto -xk dl.zip /Applications
+          Q="0083;$(printf %x $(date +%s));Safari;$(uuidgen)"; xattr -r -w com.apple.quarantine "$Q" /Applications/Utter.app
+          spctl -a -vv /Applications/Utter.app 2>&1 || true
+          (open /Applications/Utter.app 2>&1 & sleep 1); ./launchtest | tail -2; state; screencapture -x 1.png
+          echo "== 2. the full command, over the blocked one"
+          killall Utter 2>/dev/null; curl -L https://utter-gilt.vercel.app/downloads/Utter-mac.zip -o /tmp/u.zip && rm -rf /Applications/Utter.app && ditto -xk /tmp/u.zip /Applications && open /Applications/Utter.app
+          ./launchtest | tail -2; state; xattr -l /Applications/Utter.app; screencapture -x 2.png
+          echo "== 3. only clearing the mark"
+          killall Utter 2>/dev/null; sleep 1; xattr -r -w com.apple.quarantine "$Q" /Applications/Utter.app
+          xattr -dr com.apple.quarantine /Applications/Utter.app; open /Applications/Utter.app; ./launchtest | tail -2; state; screencapture -x 3.png
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "gate-${{ matrix.os }}", path: "*.png" }
