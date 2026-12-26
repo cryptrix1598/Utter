@@ -19,10 +19,12 @@ final class ComputerControl {
     private let coachKey: () -> String, coachUrl: () -> String
     private let q = DispatchQueue(label: "utter.computer")
     private let music = Music()
+    private let watcher = Watcher()
     private var listener: NWListener?
     private var on = false, lastSeen = Date.distantPast
     private var items: [AXUIElement] = []
     private var looked: pid_t = 0   // the app those items are in
+    private var page: String?       // the address, when it's a web page
     private var shown = Date.distantPast
     // Read by the key tap too.
     private let lock = NSLock()
@@ -30,10 +32,18 @@ final class ComputerControl {
     private var working: Bool { get { lock.lock(); defer { lock.unlock() }; return _working } set { lock.lock(); _working = newValue; lock.unlock() } }
     private var stopped: Bool { get { lock.lock(); defer { lock.unlock() }; return _stopped } set { lock.lock(); _stopped = newValue; lock.unlock() } }
 
-    init(coachKey: @escaping () -> String, coachUrl: @escaping () -> String) { self.coachKey = coachKey; self.coachUrl = coachUrl }
+    init(coachKey: @escaping () -> String, coachUrl: @escaping () -> String) {
+        self.coachKey = coachKey; self.coachUrl = coachUrl
+        watcher.control = self
+    }
 
-    /// Esc was pressed. True when it stopped a job, so nothing else should react to the key.
+    /// Esc was pressed. True when it stopped a job, or the watching, so nothing else should react to the key.
     func escape() -> Bool {
+        if watcher.on {
+            watcher.stop("esc")
+            note?("A.T.L.A.S. stopped watching")
+            return true
+        }
         guard working, !stopped else { return false }
         stopped = true
         note?("A.T.L.A.S. stopped")
@@ -92,7 +102,7 @@ final class ComputerControl {
         return Data((h + "\r\n").utf8)
     }
 
-    private var origin: String {
+    var origin: String {
         guard let u = URL(string: coachUrl()), let s = u.scheme, let h = u.host else { return "" }
         return "\(s)://\(h)" + (u.port.map { ":\($0)" } ?? "")
     }
@@ -108,9 +118,10 @@ final class ComputerControl {
         let want = HMAC<SHA256>.authenticationCode(for: Data("atlas-computer-v1".utf8), using: SymmetricKey(data: Data(secret.utf8))).map { String(format: "%02x", $0) }.joined()
         guard ComputerControl.same(want, head["x-atlas-key"] ?? "") else { return (401, ["ok": false, "error": "wrong key"]) }
         guard let a = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any], let what = a["do"] as? String else { return (400, ["ok": false, "error": "bad request"]) }
-        if Music.words.contains(what) {
+        if Music.words.contains(what) || what == "watched" {
             fresh()
             guard on else { return (200, ["ok": false, "error": "The computer switch is off."]) }
+            if what == "watched" { watcher.tell(c, self.head(200, "application/x-ndjson")); return nil }
             music.q.async { self.play(what, a, c) }
             return nil
         }
@@ -142,7 +153,7 @@ final class ComputerControl {
 
     /// The page checks in while the switch is on. If it goes quiet, the switch goes off.
     private func fresh() {
-        if on && Date().timeIntervalSince(lastSeen) > 90 { on = false; working = false; music.quiet() }
+        if on && Date().timeIntervalSince(lastSeen) > 90 { on = false; working = false; music.quiet(); watcher.stop("off") }
         lastSeen = Date()
     }
 
@@ -155,13 +166,23 @@ final class ComputerControl {
         case "off":
             on = false; working = false; items = []
             music.quiet()
+            watcher.stop("off")
             return [:]
         case "ping": return ["on": on]
         default: break
         }
         guard on else { throw Fail(text: "The computer switch is off.") }
         switch what {
+        case "watch":
+            guard !working else { throw Fail(text: "One thing at a time: he’s using the computer right now.") }
+            guard AXIsProcessTrusted() else { throw Fail(text: "Allow Utter in System Settings, Privacy & Security, Accessibility.") }
+            watcher.start()
+            return [:]
+        case "unwatch":
+            watcher.stop("done")
+            return [:]
         case "begin":
+            watcher.stop("done")
             guard AXIsProcessTrusted() else { throw Fail(text: "Allow Utter in System Settings, Privacy & Security, Accessibility.") }
             guard !IsSecureEventInputEnabled() else { throw Fail(text: ComputerControl.secret, stopped: true) }
             stopped = false; working = true; shown = .distantPast
@@ -177,6 +198,8 @@ final class ComputerControl {
         switch what {
         case "see": return try see()
         case "open": try open(a)
+        case "switch": try bring(a)
+        case "menu": try menu(a)
         case "click": try click(a)
         case "type": try type(a["text"] as? String ?? "")
         case "keys": try keys(a["keys"] as? String ?? "")
@@ -204,7 +227,7 @@ final class ComputerControl {
     private static let offLimits = ["com.apple.terminal", "com.googlecode.iterm2", "dev.warp.warp", "com.mitchellh.ghostty", "net.kovidgoyal.kitty", "org.alacritty", "io.alacritty", "co.zeit.hyper",
                                     "com.apple.keychainaccess", "com.apple.passwords", "com.1password", "com.agilebits.onepassword", "com.bitwarden", "com.lastpass", "com.dashlane", "com.apple.scripteditor", "com.apple.automator"]
     private static let prompts = ["com.apple.usernotificationcenter", "com.apple.securityagent", "com.apple.localauthentication", "com.apple.loginwindow"]
-    private func allowed(_ bundle: String?) throws {
+    func allowed(_ bundle: String?) throws {
         let id = (bundle ?? "").lowercased()
         if ComputerControl.prompts.contains(where: { id.hasPrefix($0) }) { throw Fail(text: "Your Mac is asking for permission or a password. Only its owner can answer that.") }
         if ComputerControl.offLimits.contains(where: { id.hasPrefix($0) }) { throw Fail(text: "That app is off limits: terminals, script editors and password managers are yours alone.") }
@@ -218,7 +241,7 @@ final class ComputerControl {
 
     // ====================================================================== seeing
 
-    private static let roles: [String: String] = [
+    static let roles: [String: String] = [
         "AXButton": "button", "AXLink": "link", "AXTextField": "field", "AXTextArea": "text box", "AXComboBox": "field", "AXCheckBox": "checkbox", "AXRadioButton": "option",
         "AXPopUpButton": "menu", "AXMenuButton": "menu", "AXMenuItem": "menu item", "AXMenuBarItem": "menu", "AXSlider": "slider", "AXDisclosureTriangle": "arrow",
         "AXRow": "row", "AXCell": "row", "AXStaticText": "text", "AXHeading": "text", "AXImage": "image",
@@ -226,9 +249,9 @@ final class ComputerControl {
     private static let chromium = ["com.google.chrome", "com.microsoft.edgemac", "com.brave.browser", "company.thebrowser", "com.operasoftware", "com.vivaldi", "org.chromium"]
     private static let wanted = ["AXRole", "AXSubrole", "AXTitle", "AXDescription", "AXValue", "AXPosition", "AXSize", "AXChildren", "AXEnabled", "AXPlaceholderValue"] as CFArray
 
-    private struct Node { var role = "", sub = "", title = "", about = "", value = "", hint = "", rect = CGRect.null, kids: [AXUIElement] = [], enabled = true }
+    struct Node { var role = "", sub = "", title = "", about = "", value = "", hint = "", rect = CGRect.null, kids: [AXUIElement] = [], enabled = true }
 
-    private func node(_ e: AXUIElement) -> Node {
+    func node(_ e: AXUIElement) -> Node {
         var n = Node(), raw: CFArray?
         guard AXUIElementCopyMultipleAttributeValues(e, ComputerControl.wanted, [], &raw) == .success, let v = raw as? [AnyObject], v.count == 10 else { return n }
         let s = { (i: Int) -> String in ((v[i] as? String) ?? "").replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces) }
@@ -242,17 +265,17 @@ final class ComputerControl {
         return n
     }
 
-    private func attr(_ e: AXUIElement, _ name: String) -> AnyObject? {
+    func attr(_ e: AXUIElement, _ name: String) -> AnyObject? {
         var v: AnyObject?
         return AXUIElementCopyAttributeValue(e, name as CFString, &v) == .success ? v : nil
     }
-    private func element(_ e: AXUIElement, _ name: String) -> AXUIElement? {
+    func element(_ e: AXUIElement, _ name: String) -> AXUIElement? {
         guard let v = attr(e, name), CFGetTypeID(v) == AXUIElementGetTypeID() else { return nil }
         return (v as! AXUIElement)
     }
 
     /// The words inside something that has no name of its own, like a row in a list.
-    private func words(_ kids: [AXUIElement], _ depth: Int = 0) -> String {
+    func words(_ kids: [AXUIElement], _ depth: Int = 0) -> String {
         var out: [String] = []
         for k in kids.prefix(12) {
             let n = node(k)
@@ -263,24 +286,46 @@ final class ComputerControl {
         return out.filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
+    /// Chrome and apps built on it only describe what's inside them once asked.
+    @discardableResult
+    func wake(_ root: AXUIElement, _ bundle: String?) -> Bool {
+        let id = (bundle ?? "").lowercased()
+        return AXUIElementSetAttributeValue(root, (ComputerControl.chromium.contains { id.hasPrefix($0) } ? "AXEnhancedUserInterface" : "AXManualAccessibility") as CFString, kCFBooleanTrue) == .success
+    }
+
+    /// What an item is called. The watcher uses it too, so a recipe and the screen speak of the same things.
+    func name(_ e: AXUIElement, _ n: Node, _ kind: String) -> String {
+        let isField = kind == "field" || kind == "text box"
+        var name = [n.title, n.about, n.hint].first { !$0.isEmpty } ?? ""
+        if name.isEmpty && kind == "text" { name = n.value }
+        if name.isEmpty && !isField { name = words(n.kids) }
+        if name.isEmpty && !isField { name = (attr(e, "AXHelp") as? String) ?? "" }
+        return String(name.prefix(110))
+    }
+
+    /// A web page's address without what comes after the page: that part can hold keys and names.
+    func address(_ area: AXUIElement) -> String? {
+        guard let u = attr(area, "AXURL") as? URL, let s = u.scheme, s == "https" || s == "http", let h = u.host else { return nil }
+        let site = "\(s)://\(h)" + (u.port.map { ":\($0)" } ?? "")
+        return u.path.count > 400 ? site : site + u.path
+    }
+
     private func see() throws -> [String: Any] {
         let app = try front()
         looked = app.processIdentifier
         let root = AXUIElementCreateApplication(app.processIdentifier)
         AXUIElementSetMessagingTimeout(root, 0.8)
-        // Chrome and apps built on it only describe what's inside them once asked.
-        let id = (app.bundleIdentifier ?? "").lowercased()
-        let asked = ComputerControl.chromium.contains { id.hasPrefix($0) }
-            ? AXUIElementSetAttributeValue(root, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
-            : AXUIElementSetAttributeValue(root, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+        let asked = wake(root, app.bundleIdentifier)
         var list = look(root)
-        if asked == .success && list.count < 25 { usleep(500_000); list = look(root) }
+        if asked && list.count < 25 { usleep(500_000); list = look(root) }
         let window = element(root, "AXFocusedWindow") ?? element(root, "AXMainWindow")
-        return ["app": app.localizedName ?? "", "title": String((window.flatMap { attr($0, "AXTitle") as? String } ?? "").prefix(140)), "items": list]
+        var seen: [String: Any] = ["app": app.localizedName ?? "", "title": String((window.flatMap { attr($0, "AXTitle") as? String } ?? "").prefix(140)), "items": list]
+        if let u = page { seen["url"] = u }
+        return seen
     }
 
     private func look(_ root: AXUIElement) -> [[String: Any]] {
-        items = []
+        items = []; page = nil
         guard let window = element(root, "AXFocusedWindow") ?? element(root, "AXMainWindow") ?? (attr(root, "AXWindows") as? [AXUIElement])?.first else { return [] }
         let focus = element(root, "AXFocusedUIElement")
         let area = node(window).rect
@@ -295,20 +340,17 @@ final class ComputerControl {
             let n = node(e)
             let isMenu = n.role == "AXMenu" || n.role == "AXMenuItem"
             if !n.rect.isNull && n.rect.width > 0 && !isMenu && !n.rect.intersects(area) { continue }   // scrolled out of view
+            if n.role == "AXWebArea" && page == nil { page = address(e) }
             var into = true
             if let kind = ComputerControl.roles[n.role], n.rect.width > 2, n.rect.height > 2 {
                 let secure = n.sub == "AXSecureTextField"
-                let isField = kind == "field" || kind == "text box"
-                var name = [n.title, n.about, n.hint].first { !$0.isEmpty } ?? ""
-                if name.isEmpty && kind == "text" { name = n.value }
-                if name.isEmpty && !isField { name = words(n.kids) }
-                if name.isEmpty && !isField { name = (attr(e, "AXHelp") as? String) ?? "" }
+                let name = self.name(e, n, kind)
                 let plain = kind == "text" || kind == "image"
                 if !(plain && (name.isEmpty || texts >= 70)) && !(kind == "row" && name.isEmpty) {
                     if plain { texts += 1 }
-                    var it: [String: Any] = ["i": items.count, "role": secure ? "password box" : n.sub == "AXSearchField" ? "search box" : kind, "name": String(name.prefix(110)),
+                    var it: [String: Any] = ["i": items.count, "role": secure ? "password box" : n.sub == "AXSearchField" ? "search box" : kind, "name": name,
                                              "x": Int((n.rect.midX - area.minX) / area.width * 100), "y": Int((n.rect.midY - area.minY) / area.height * 100)]
-                    if secure { it["value"] = "(hidden)" } else if !plain && !n.value.isEmpty && n.value != name { it["value"] = String(n.value.prefix(300)) }
+                    if secure { it["value"] = "(hidden)" } else if !plain && !n.value.isEmpty && String(n.value.prefix(110)) != name { it["value"] = String(n.value.prefix(300)) }
                     if !n.enabled { it["off"] = true }
                     if let f = focus, CFEqual(f, e) { it["focused"] = true }
                     out.append(it); items.append(e)
@@ -415,7 +457,7 @@ final class ComputerControl {
         usleep(150_000)
     }
 
-    private static let codes: [String: Int] = [
+    static let codes: [String: Int] = [
         "enter": 36, "return": 36, "tab": 48, "space": 49, "escape": 53, "esc": 53, "backspace": 51, "delete": 117, "up": 126, "down": 125, "left": 123, "right": 124, "home": 115, "end": 119, "pageup": 116, "pagedown": 121,
         "a": 0, "b": 11, "c": 8, "d": 2, "e": 14, "f": 3, "g": 5, "h": 4, "i": 34, "j": 38, "k": 40, "l": 37, "m": 46, "n": 45, "o": 31, "p": 35, "q": 12, "r": 15, "s": 1, "t": 17, "u": 32, "v": 9, "w": 13, "x": 7, "y": 16, "z": 6,
         "0": 29, "1": 18, "2": 19, "3": 20, "4": 21, "5": 23, "6": 22, "7": 26, "8": 28, "9": 25, "-": 27, "=": 24, ",": 43, ".": 47, "/": 44, "[": 33, "]": 30, "f1": 122, "f2": 120, "f3": 99, "f4": 118, "f5": 96, "f6": 97, "f11": 103, "f12": 111,
@@ -452,6 +494,55 @@ final class ComputerControl {
             usleep(12_000)
         }
         usleep(260_000)
+    }
+
+    /// Brings an app that's already open to the front, with that window on top when it has one by that title.
+    private func bring(_ a: [String: Any]) throws {
+        let name = (a["app"] as? String ?? "").trimmingCharacters(in: .whitespaces), title = (a["title"] as? String ?? "").trimmingCharacters(in: .whitespaces)
+        guard name.count > 1 else { throw Fail(text: "Switch to what?") }
+        let found = DispatchQueue.main.sync { NSWorkspace.shared.runningApplications.first { $0.activationPolicy == .regular && ($0.localizedName ?? "").caseInsensitiveCompare(name) == .orderedSame } }
+        guard let app = found else { throw Fail(text: "\(name) isn’t open.") }
+        try allowed(app.bundleIdentifier)
+        looked = 0
+        let root = AXUIElementCreateApplication(app.processIdentifier)
+        AXUIElementSetMessagingTimeout(root, 0.8)
+        let windows = (attr(root, "AXWindows") as? [AXUIElement]) ?? []
+        // Opening an app that has no window gives it one. This can't.
+        guard !windows.isEmpty else { throw Fail(text: "\(name) has no window open.") }
+        if !title.isEmpty, let w = windows.first(where: { (attr($0, "AXTitle") as? String)?.caseInsensitiveCompare(title) == .orderedSame }) {
+            AXUIElementSetAttributeValue(w, "AXMinimized" as CFString, kCFBooleanFalse)
+            AXUIElementPerformAction(w, "AXRaise" as CFString)
+        }
+        AXUIElementSetAttributeValue(root, "AXFrontmost" as CFString, kCFBooleanTrue)
+        for _ in 0..<30 {
+            if DispatchQueue.main.sync(execute: { NSWorkspace.shared.frontmostApplication?.processIdentifier }) == app.processIdentifier { break }
+            usleep(50_000)
+        }
+        usleep(200_000)
+    }
+
+    /// Chooses something from the menu bar at the top of the screen, by name: ["File", "Export…"]. That bar isn't in any window, so `see` doesn't list it.
+    private func menu(_ a: [String: Any]) throws {
+        let path = (a["path"] as? [String] ?? []).filter { !$0.isEmpty }
+        let app = try back()
+        guard path.count > 1, let bar = element(AXUIElementCreateApplication(app.processIdentifier), "AXMenuBar") else { throw Fail(text: "There’s no menu like that here.") }
+        var at = bar
+        for (n, want) in path.enumerated() {
+            var kids = node(at).kids
+            if n > 0 { kids = kids.flatMap { k -> [AXUIElement] in let m = node(k); return m.role == "AXMenu" ? m.kids : [k] } }
+            guard let next = kids.first(where: { node($0).title == want }) else {
+                if n > 0 { press(53) }
+                throw Fail(text: "There’s no “\(want.prefix(40))” in the menu.")
+            }
+            guard node(next).enabled else {
+                if n > 0 { press(53) }
+                throw Fail(text: "“\(want.prefix(40))” is greyed out in the menu.")
+            }
+            items = [next]
+            try click(["i": 0])
+            at = next
+        }
+        items = []
     }
 
     private func open(_ a: [String: Any]) throws {

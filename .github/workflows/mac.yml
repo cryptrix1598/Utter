@@ -33,7 +33,7 @@ jobs:
           retention-days: 30
       - name: Let A.T.L.A.S. use the computer
         run: |
-          swiftc -O -target $(uname -m)-apple-macos13.0 mac/Sources/{Settings,Keys,Paster,Audio,Music,Computer}.swift mac/test/computer/main.swift \
+          swiftc -O -target $(uname -m)-apple-macos13.0 mac/Sources/{Settings,Keys,Paster,Audio,Music,Computer,Watch}.swift mac/test/computer/main.swift \
             -framework AppKit -framework Carbon -framework CryptoKit -framework Network -framework AVFoundation -framework ScreenCaptureKit -o computertest
           ./computertest coach_test1234567890 & P=$!
           r=0; python3 mac/test/computer/drive.py coach_test1234567890 || r=$?

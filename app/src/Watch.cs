@@ -28,6 +28,7 @@ namespace Utter
         readonly Action<string> _note;
         readonly Func<string> _site;
         volatile bool _on, _ending;
+        volatile int _round;
         public bool On { get { return _on; } }
 
         // Everything below belongs to the worker thread, except where it says so.
@@ -56,6 +57,7 @@ namespace Utter
             // The last one may still be sending its last words.
             for (int k = 0; k < 20 && _on && _ending; k++) Thread.Sleep(25);
             if (_on) return;
+            int mine = ++_round;
             _on = true; _ending = false;
             lock (_line) { _out.Clear(); _heard = DateTime.UtcNow; }
             var work = _work = new BlockingCollection<Action>();
@@ -67,16 +69,16 @@ namespace Utter
             {
                 Try(Tick);
                 var next = DateTime.UtcNow.AddMilliseconds(300);
-                while (_on || work.Count > 0)
+                while ((_on && _round == mine) || work.Count > 0)
                 {
                     Action a;
                     if (work.TryTake(out a, Math.Max(1, (int)(next - DateTime.UtcNow).TotalMilliseconds))) Try(a);
                     if (DateTime.UtcNow < next) continue;
-                    if (_on) Try(Tick);
+                    if (_on && _round == mine) Try(Tick);
                     next = DateTime.UtcNow.AddMilliseconds(300);
                 }
             }) { IsBackground = true, Name = "Utter watching" }.Start();
-            new Thread(Listen) { IsBackground = true, Name = "Utter watching input", Priority = ThreadPriority.Highest }.Start();
+            new Thread(() => Listen(mine)) { IsBackground = true, Name = "Utter watching input", Priority = ThreadPriority.Highest }.Start();
         }
 
         /// <summary>From any thread, and it never waits. What he was still typing goes out first.</summary>
@@ -443,7 +445,7 @@ namespace Utter
 
         // ====================================================================== the hooks
 
-        void Listen()
+        void Listen(int mine)
         {
             Native.LowLevelKeyboardProc mouse = Mouse, keys = Keyboard;
             IntPtr a = Native.SetWindowsHookEx(14, mouse, Native.GetModuleHandle(null), 0), b = Native.SetWindowsHookEx(Native.WH_KEYBOARD_LL, keys, Native.GetModuleHandle(null), 0);
@@ -451,7 +453,7 @@ namespace Utter
             // A timer message wakes this loop up, so it notices when the watching ends.
             var timer = SetTimer(IntPtr.Zero, IntPtr.Zero, 200, IntPtr.Zero);
             Native.MSG msg;
-            while (_on && Native.GetMessage(out msg, IntPtr.Zero, 0, 0) > 0) { }
+            while (_on && _round == mine && Native.GetMessage(out msg, IntPtr.Zero, 0, 0) > 0) { }
             KillTimer(IntPtr.Zero, timer);
             if (a != IntPtr.Zero) Native.UnhookWindowsHookEx(a);
             if (b != IntPtr.Zero) Native.UnhookWindowsHookEx(b);
