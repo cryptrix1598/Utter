@@ -250,7 +250,7 @@ if name and press and box:
     human_type('hunter2')
     ok('says only that a password was typed', w.wait(lambda: w.did('secret')))
     if MAC:
-        human_click(press)   # Esc can't be seen while the password box has the keyboard
+        human_click(name)   # Esc can't be seen while the password box has the keyboard, and Safari's buttons don't take it
     human_esc()
     ok('Esc ends the watching', w.wait(lambda: w.end() == 'esc'), w.end())
     ok('the password is nowhere', 'hunter' not in json.dumps(w.lines) and not any('hunter2'.startswith(str(x.get('keys'))) and x.get('did') == 'keys' for x in w.lines), w.lines[-6:])
