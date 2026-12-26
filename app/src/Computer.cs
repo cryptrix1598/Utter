@@ -38,17 +38,19 @@ namespace Utter
         readonly Func<string> _coachKey, _coachUrl;
         readonly object _turn = new object();   // one action at a time
         readonly Music _music = new Music();
+        readonly Watcher _watch;
         TcpListener _listener;
         volatile bool _on, _working, _stopped;
         DateTime _seen = DateTime.MinValue, _shown = DateTime.MinValue;
         List<AutomationElement> _items = new List<AutomationElement>();
         Front _looked;   // the window those items are in
 
-        public ComputerControl(Func<string> coachKey, Func<string> coachUrl) { _coachKey = coachKey; _coachUrl = coachUrl; }
+        public ComputerControl(Func<string> coachKey, Func<string> coachUrl) { _coachKey = coachKey; _coachUrl = coachUrl; _watch = new Watcher(Say, Origin); }
 
-        /// <summary>Esc was pressed. True when it stopped a job, so nothing else should react to the key.</summary>
+        /// <summary>Esc was pressed. True when it stopped a job, or the watching, so nothing else should react to the key.</summary>
         public bool Escape()
         {
+            if (_watch.On) { _watch.Stop("esc"); Say("A.T.L.A.S. stopped watching"); return true; }
             if (!_working || _stopped) return false;
             _stopped = true;
             Say("A.T.L.A.S. stopped");
@@ -78,7 +80,7 @@ namespace Utter
             }) { IsBackground = true, Name = "Utter computer" }.Start();
         }
 
-        public void Dispose() { try { if (_listener != null) _listener.Stop(); } catch { } }
+        public void Dispose() { _watch.Stop("off"); try { if (_listener != null) _listener.Stop(); } catch { } }
 
         void Serve(TcpClient c)
         {
@@ -107,6 +109,7 @@ namespace Utter
             }
             int code; Dictionary<string, object> json, music;
             lock (_turn) code = Answer(lines[0].Split(' ')[0], head, Encoding.UTF8.GetString(data.GetRange(cut, length).ToArray()), out json, out music);
+            if (music != null && Str(music, "do") == "watched") { _watch.Tell(s, Head(200, "application/x-ndjson")); return; }
             if (music != null)
             {
                 // Music needs the switch on, but it isn't a job: nothing is clicked or typed.
@@ -139,7 +142,7 @@ namespace Utter
 
         static string Get(Dictionary<string, string> h, string k) { string v; return h.TryGetValue(k, out v) ? v : ""; }
 
-        /// <summary>`music` is set when it's a request for the music, which is answered outside the lock.</summary>
+        /// <summary>`music` is set when it's a request for the music, or for what he's doing, which are answered outside the lock.</summary>
         int Answer(string method, Dictionary<string, string> head, string body, out Dictionary<string, object> json, out Dictionary<string, object> music)
         {
             json = music = null;
@@ -156,7 +159,7 @@ namespace Utter
             Dictionary<string, object> a = null;
             try { a = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(body); } catch { }
             if (a == null || !(Val(a, "do") is string)) { json = Bad("bad request"); return 400; }
-            if (Music.Words.Contains(Str(a, "do")))
+            if (Music.Words.Contains(Str(a, "do")) || Str(a, "do") == "watched")
             {
                 Fresh();
                 if (_on) music = a; else json = Bad("The computer switch is off.");
@@ -188,7 +191,7 @@ namespace Utter
         /// <summary>The page checks in while the switch is on. If it goes quiet, the switch goes off.</summary>
         void Fresh()
         {
-            if (_on && (DateTime.UtcNow - _seen).TotalSeconds > 90) { _on = false; _working = false; _music.Quiet(); }
+            if (_on && (DateTime.UtcNow - _seen).TotalSeconds > 90) { _on = false; _working = false; _music.Quiet(); _watch.Stop("off"); }
             _seen = DateTime.UtcNow;
         }
 
@@ -199,13 +202,18 @@ namespace Utter
             switch (what)
             {
                 case "on": _on = true; return new Dictionary<string, object> { { "os", "windows" }, { "allowed", true } };
-                case "off": _on = false; _working = false; _items.Clear(); _music.Quiet(); return none;
+                case "off": _on = false; _working = false; _items.Clear(); _music.Quiet(); _watch.Stop("off"); return none;
                 case "ping": return new Dictionary<string, object> { { "on", _on } };
             }
             if (!_on) throw new Fail("The computer switch is off.");
             switch (what)
             {
-                case "begin": _stopped = false; _working = true; _shown = DateTime.MinValue; Tell(); return none;
+                case "watch":
+                    if (_working) throw new Fail("One thing at a time: he’s using the computer right now.");
+                    _watch.Start();
+                    return none;
+                case "unwatch": _watch.Stop("done"); return none;
+                case "begin": _watch.Stop("done"); _stopped = false; _working = true; _shown = DateTime.MinValue; Tell(); return none;
                 case "end": _working = false; _items.Clear(); _looked = new Front(); return none;
             }
             Going();
@@ -214,6 +222,7 @@ namespace Utter
             {
                 case "see": return See();
                 case "open": Open(a); break;
+                case "switch": Switch(a); break;
                 case "click": Click(a); break;
                 case "type": Type(Str(a, "text")); break;
                 case "keys": Combo(Str(a, "keys")); break;
@@ -242,15 +251,15 @@ namespace Utter
             "regedit", "mmc", "wscript", "cscript", "mshta", "1password", "bitwarden", "keepass", "keepassxc", "lastpass", "dashlane",
         };
         static readonly string[] Prompts = { "consent", "credentialuibroker", "logonui", "lockapp" };
-        static void Allowed(string process)
+        internal static void Allowed(string process)
         {
             if (Prompts.Contains((process ?? "").ToLowerInvariant())) throw new Fail("Windows is asking for permission or a password. Only its owner can answer that.");
             if (OffLimits.Contains((process ?? "").ToLowerInvariant())) throw new Fail("That app is off limits: terminals, script editors and password managers are yours alone.");
         }
 
-        struct Front { public IntPtr Hwnd; public int Pid; public string Process; }
+        internal struct Front { public IntPtr Hwnd; public int Pid; public string Process; }
 
-        static Front InFront()
+        internal static Front InFront()
         {
             var f = new Front { Hwnd = Native.GetForegroundWindow() };
             if (f.Hwnd == IntPtr.Zero) throw new Fail("No app is in front.");
@@ -268,7 +277,7 @@ namespace Utter
 
         // ====================================================================== seeing
 
-        static readonly Dictionary<ControlType, string> Roles = new Dictionary<ControlType, string> {
+        internal static readonly Dictionary<ControlType, string> Roles = new Dictionary<ControlType, string> {
             { ControlType.Button, "button" }, { ControlType.SplitButton, "button" }, { ControlType.Hyperlink, "link" }, { ControlType.Edit, "field" }, { ControlType.Document, "text box" }, { ControlType.ComboBox, "menu" },
             { ControlType.CheckBox, "checkbox" }, { ControlType.RadioButton, "option" }, { ControlType.TabItem, "option" }, { ControlType.MenuItem, "menu item" }, { ControlType.Slider, "slider" },
             { ControlType.ListItem, "row" }, { ControlType.TreeItem, "row" }, { ControlType.DataItem, "row" }, { ControlType.Text, "text" }, { ControlType.Image, "image" },
@@ -321,7 +330,7 @@ namespace Utter
             var items = new List<AutomationElement>();
             var list = new List<object>();
             int texts = 0;
-            string last = null;
+            string last = null, url = null;
             foreach (var e in found)
             {
                 if (items.Count >= 170) break;
@@ -330,6 +339,8 @@ namespace Utter
                     var c = e.Cached;
                     var r = c.BoundingRectangle;
                     if (r.IsEmpty || r.Width <= 2 || r.Height <= 2) continue;
+                    // A web page says its own address as its value.
+                    if (url == null && c.ControlType == ControlType.Document) url = Address(e.GetCachedPropertyValue(ValuePattern.ValueProperty, true) as string);
                     string kind = Roles[c.ControlType], name = Clean(c.Name, 110);
                     bool plain = kind == "text" || kind == "image", field = kind == "field" || kind == "text box";
                     if (name == "" && !plain) name = Clean(c.HelpText, 110);
@@ -360,12 +371,37 @@ namespace Utter
             }
             _items = items;
             _looked = f;
-            string app = f.Process;
-            try { using (var p = Process.GetProcessById(f.Pid)) app = Clean(p.MainModule.FileVersionInfo.FileDescription, 60); } catch { }
-            return new Dictionary<string, object> { { "app", app == "" ? f.Process : app }, { "title", Clean(window.Current.Name, 140) }, { "items", list } };
+            var seen = new Dictionary<string, object> { { "app", AppName(f) }, { "title", Clean(window.Current.Name, 140) }, { "items", list } };
+            if (url != null) seen["url"] = url;
+            return seen;
         }
 
-        static string Clean(string s, int max)
+        internal static string AppName(Front f)
+        {
+            // Store apps all run inside the same frame, so theirs is the name on the window.
+            if (string.Equals(f.Process, "ApplicationFrameHost", StringComparison.OrdinalIgnoreCase)) { var t = Title(f.Hwnd); if (t != "") return Clean(t, 60); }
+            string app = f.Process;
+            try { using (var p = Process.GetProcessById(f.Pid)) app = Clean(p.MainModule.FileVersionInfo.FileDescription, 60); } catch { }
+            return app == "" ? f.Process : app;
+        }
+
+        internal static string Title(IntPtr hwnd)
+        {
+            var t = new StringBuilder(300);
+            GetWindowText(hwnd, t, 300);
+            return Clean(t.ToString(), 140);
+        }
+
+        /// <summary>A web address without what comes after the page: that part can hold keys and names. Null when it isn't one.</summary>
+        internal static string Address(string text)
+        {
+            Uri u;
+            if (!Uri.TryCreate(text ?? "", UriKind.Absolute, out u) || (u.Scheme != "https" && u.Scheme != "http")) return null;
+            var s = u.GetLeftPart(UriPartial.Path);
+            return s.Length > 500 ? u.GetLeftPart(UriPartial.Authority) : s;
+        }
+
+        internal static string Clean(string s, int max)
         {
             s = (s ?? "").Replace('\r', ' ').Replace('\n', ' ').Trim();
             return s.Length > max ? s.Substring(0, max) : s;
@@ -378,20 +414,29 @@ namespace Utter
             var now = Native.GetForegroundWindow();
             GetWindowThreadProcessId(now, out pid);
             if (_looked.Hwnd != IntPtr.Zero && now != _looked.Hwnd && pid != _looked.Pid && IsWindow(_looked.Hwnd))
-            {
-                // Windows only lets a program change windows while a key is down.
-                Native.Send(Native.Key(0x12, false));
-                Native.SetForegroundWindow(_looked.Hwnd);
-                Native.Send(Native.Key(0x12, true));
-                for (int k = 0; k < 20 && Native.GetForegroundWindow() != _looked.Hwnd; k++) Thread.Sleep(50);
-                Thread.Sleep(150);
-            }
+                Raise(_looked.Hwnd);
             InFront();
+        }
+
+        static void Raise(IntPtr hwnd)
+        {
+            // Windows only lets a program change windows while a key is down.
+            Native.Send(Native.Key(0x12, false));
+            Native.SetForegroundWindow(hwnd);
+            Native.Send(Native.Key(0x12, true));
+            for (int k = 0; k < 20 && Native.GetForegroundWindow() != hwnd; k++) Thread.Sleep(50);
+            Thread.Sleep(150);
         }
 
         // ====================================================================== doing
 
         [DllImport("user32.dll")] static extern bool IsWindow(IntPtr hwnd);
+        [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
+        [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hwnd);
+        [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hwnd, int how);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr hwnd, StringBuilder text, int max);
+        delegate bool EachWindow(IntPtr hwnd, IntPtr l);
+        [DllImport("user32.dll")] static extern bool EnumWindows(EachWindow each, IntPtr l);
 
         [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr hwnd, StringBuilder text, int max);
@@ -536,6 +581,41 @@ namespace Utter
             Glide(p);
             for (int k = 0; k < 5; k++) { Native.Send(Mouse(0x0800, 0, 0, Str(a, "to") == "up" ? 120 : -120)); Thread.Sleep(24); }
             Thread.Sleep(260);
+        }
+
+        /// <summary>Brings a window that's already open to the front: the one with that title if there is one, or else the app's newest.</summary>
+        void Switch(Dictionary<string, object> a)
+        {
+            string name = Str(a, "app").Trim(), title = Str(a, "title").Trim();
+            if (name.Length < 2) throw new Fail("Switch to what?");
+            var open = new List<Front>();
+            var names = new Dictionary<int, string>();
+            EnumWindows((h, l) =>
+            {
+                uint pid;
+                if (!IsWindowVisible(h) || Title(h) == "") return true;
+                GetWindowThreadProcessId(h, out pid);
+                var f = new Front { Hwnd = h, Pid = (int)pid };
+                string n;
+                try
+                {
+                    using (var p = Process.GetProcessById(f.Pid)) f.Process = p.ProcessName;
+                    bool frame = string.Equals(f.Process, "ApplicationFrameHost", StringComparison.OrdinalIgnoreCase);
+                    if (frame || !names.TryGetValue(f.Pid, out n)) n = AppName(f);
+                    if (!frame) names[f.Pid] = n;
+                }
+                catch { return true; }
+                if (string.Equals(n, name, StringComparison.OrdinalIgnoreCase)) open.Add(f);
+                return true;
+            }, IntPtr.Zero);
+            if (open.Count == 0) throw new Fail(name + " isn’t open.");
+            var hit = open.FirstOrDefault(f => title != "" && string.Equals(Title(f.Hwnd), title, StringComparison.OrdinalIgnoreCase));
+            if (hit.Hwnd == IntPtr.Zero) hit = open[0];
+            Allowed(hit.Process);
+            _looked = new Front();
+            if (IsIconic(hit.Hwnd)) ShowWindow(hit.Hwnd, 9);
+            if (Native.GetForegroundWindow() != hit.Hwnd) Raise(hit.Hwnd);
+            InFront();
         }
 
         void Open(Dictionary<string, object> a)
