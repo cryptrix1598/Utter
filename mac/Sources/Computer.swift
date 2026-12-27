@@ -395,13 +395,18 @@ final class ComputerControl {
 
     /// macOS's own questions: "are you sure you want to open it?", passwords, permissions. They can sit on top of the
     /// window he's working in, and answering them is never his job.
-    private static let guards: Set<String> = ["com.apple.coreservices.uiagent", "com.apple.securityagent", "com.apple.usernotificationcenter", "com.apple.accessibility.universalaccessauthwarn", "com.apple.loginwindow", "com.apple.localauthentication.uiagent", "com.apple.localauthenticationremoteservice"]
+    private static let guards: Set<String> = ["coreservicesuiagent", "securityagent", "usernotificationcenter", "universalaccessauthwarn", "loginwindow", "coreautha", "localauthenticationremoteservice"]
+    /// The program behind a window, by its file. macOS can be slow to say which app a new one is, but never which file.
+    private func program(_ pid: pid_t) -> String {
+        var path = [CChar](repeating: 0, count: 4096)
+        return proc_pidpath(pid, &path, 4096) > 0 ? (String(cString: path) as NSString).lastPathComponent.lowercased() : ""
+    }
     /// `p` is where he's about to click. Without one, for keys: they go to whichever box is listening, so then any of them counts.
     private func notGuarded(_ p: CGPoint? = nil) throws {
         guard let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return }
         for w in all {
             guard let pid = w[kCGWindowOwnerPID as String] as? pid_t, pid != getpid(), let b = w[kCGWindowBounds as String] as? NSDictionary, let r = CGRect(dictionaryRepresentation: b), p.map(r.contains) ?? (r.width > 150 && r.height > 80),
-                  let id = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier?.lowercased(), ComputerControl.guards.contains(id), p != nil || id != "com.apple.loginwindow" else { continue }
+                  ComputerControl.guards.contains(program(pid)), p != nil || program(pid) != "loginwindow" else { continue }
             throw Fail(text: "macOS is asking him something in a box of its own. Only he may answer it.")
         }
     }
@@ -494,10 +499,13 @@ final class ComputerControl {
         // By the clock, so a slow app doesn't add up.
         var some: [UniChar] = [], due = 0.0
         let start = Date()
+        var checked = Date.distantPast
         func ahead() -> Double { due - Date().timeIntervalSince(start) }
         func flush() throws {
             guard !some.isEmpty else { return }
             try going()
+            // Such a box can pop up halfway through a sentence.
+            if Date().timeIntervalSince(checked) > 0.2 { try notGuarded(); checked = Date() }
             for down in [true, false] {
                 let e = CGEvent(keyboardEventSource: source(), virtualKey: 0, keyDown: down)
                 e?.flags = []
@@ -508,7 +516,7 @@ final class ComputerControl {
             usleep(UInt32(max(0.003, min(0.3, ahead())) * 1_000_000))
         }
         for ch in clean {
-            if ch == "\n" { try flush(); press(36); continue }
+            if ch == "\n" { try flush(); try notGuarded(); press(36); continue }
             some += Array(String(ch).utf16)
             due += each * (ch == " " ? 1.5 : Double.random(in: 0.55...1.4))
             // One letter at a time, or a few when each would take less than a blink.
@@ -683,6 +691,7 @@ final class ComputerControl {
         try write(text, most: 3)
         press(117)   // the browser may have guessed the rest of an address he's been to
         beat(0.12)
+        try notGuarded()
         press(36)
         usleep(1_500_000)
         return true

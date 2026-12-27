@@ -47,9 +47,16 @@ if app == 'Google Chrome' and len(sys.argv) > 3:
     # The box is on top of a page in Safari. A click that would land on it has to be refused.
     subprocess.Popen(['open', '-a', 'Safari', 'https://asenvra.com/#book'])
     time.sleep(9)
+    for _ in range(30):
+        w = subprocess.run(['osascript', '-l', 'JavaScript', '-e', '''ObjC.import("CoreGraphics"); ObjC.bindFunction("CFMakeCollectable", ["id", ["void *"]]);
+            JSON.stringify(ObjC.deepUnwrap($.CFMakeCollectable($.CGWindowListCopyWindowInfo(1, 0))).map(w => [w.kCGWindowOwnerName, w.kCGWindowLayer, w.kCGWindowBounds.X, w.kCGWindowBounds.Y, w.kCGWindowBounds.Width, w.kCGWindowBounds.Height]))'''], capture_output=True, text=True).stdout
+        if 'UIAgent' in w:
+            break
+        time.sleep(2)
+    print('windows', w)
     x = find('name', 'field')
     r = do('click', i=x['i'])
-    print('GUARD', 'ok' if not r['ok'] and 'Only he' in r['error'] else 'FAILED', r)
+    print('GUARD click', 'ok' if not r['ok'] and 'Only he' in r['error'] else 'FAILED', r)
     for what, how in (('type', {'text': 'hello'}), ('keys', {'keys': 'enter'}), ('open', {'url': 'https://example.com'})):
         r = do(what, **how)
         print('GUARD', what, 'ok' if not r['ok'] and 'Only he' in r['error'] else 'FAILED', r)

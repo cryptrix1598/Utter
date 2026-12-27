@@ -4,7 +4,7 @@ jobs:
   safari:
     runs-on: macos-15
     timeout-minutes: 7
-    strategy: { fail-fast: false, matrix: { what: ['Google Chrome'], turn: [film, guard] } }
+    strategy: { fail-fast: false, matrix: { what: ['Google Chrome'], turn: [guard] } }
     steps:
       - uses: actions/checkout@v4
       - run: |
