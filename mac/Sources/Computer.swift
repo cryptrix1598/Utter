@@ -393,6 +393,19 @@ final class ComputerControl {
         return s
     }
 
+    /// macOS's own questions: "are you sure you want to open it?", passwords, permissions. They can sit on top of the
+    /// window he's working in, and answering them is never his job.
+    private static let guards: Set<String> = ["com.apple.coreservices.uiagent", "com.apple.securityagent", "com.apple.usernotificationcenter", "com.apple.accessibility.universalaccessauthwarn", "com.apple.loginwindow", "com.apple.localauthentication.uiagent", "com.apple.localauthenticationremoteservice"]
+    /// `p` is where he's about to click. Without one, for keys: they go to whichever box is listening, so then any of them counts.
+    private func notGuarded(_ p: CGPoint? = nil) throws {
+        guard let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return }
+        for w in all {
+            guard let pid = w[kCGWindowOwnerPID as String] as? pid_t, pid != getpid(), let b = w[kCGWindowBounds as String] as? NSDictionary, let r = CGRect(dictionaryRepresentation: b), p.map(r.contains) ?? (r.width > 150 && r.height > 80),
+                  let id = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier?.lowercased(), ComputerControl.guards.contains(id), p != nil || id != "com.apple.loginwindow" else { continue }
+            throw Fail(text: "macOS is asking him something in a box of its own. Only he may answer it.")
+        }
+    }
+
     private func target(_ a: [String: Any]) throws -> CGPoint {
         guard let i = a["i"] as? Int, items.indices.contains(i) else { throw Fail(text: "That isn’t on screen any more. Look again.") }
         // It may have moved since he looked.
@@ -437,6 +450,7 @@ final class ComputerControl {
         try glide(to: p)
         beat(0.14)
         try going()
+        try notGuarded(p)
         stage.press()
         for n in 1...times {
             for down in [true, false] {
@@ -468,6 +482,7 @@ final class ComputerControl {
     private func type(_ text: String) throws {
         guard !text.isEmpty, text.count <= 4000 else { throw Fail(text: "Nothing to type, or too much at once.") }
         try notSecret(try back())
+        try notGuarded()
         stage.say("Typing")
         try write(text)
         usleep(150_000)
@@ -523,6 +538,7 @@ final class ComputerControl {
         guard let k = code else { throw Fail(text: "I don’t know the keys “\(combo.prefix(30))”.") }
         if k == 49 && !flags.isDisjoint(with: [.maskCommand, .maskAlternate]) { throw Fail(text: "Use open to start an app.") }
         try notSecret(try back())
+        try notGuarded()
         stage.say("Pressing " + parts.map { $0 == "mod" ? "Cmd" : $0.capitalized }.joined(separator: " + "))
         beat(0.2)
         press(k, flags)
@@ -638,6 +654,7 @@ final class ComputerControl {
         looked = b.processIdentifier
         defer { looked = 0 }
         _ = try back()
+        try notGuarded()
         stage.say("Opening a new tab")
         beat(0.25)
         press(17, .maskCommand)

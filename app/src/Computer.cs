@@ -460,6 +460,7 @@ namespace Utter
         [DllImport("user32.dll")] static extern bool EnumWindows(EachWindow each, IntPtr l);
 
         [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+        [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Native.POINT p);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr hwnd, StringBuilder text, int max);
         [DllImport("user32.dll")] static extern int GetSystemMetrics(int i);
 
@@ -476,6 +477,21 @@ namespace Utter
             }
             i.u.mi = new Native.MOUSEINPUT { dx = x, dy = y, mouseData = unchecked((uint)data), dwFlags = flags, dwExtraInfo = Native.InjectedTag };
             return i;
+        }
+
+        /// <summary>Windows' own questions: SmartScreen, passwords, permissions. They can sit on top of the window he's working in, and answering them is never his job.</summary>
+        static readonly string[] Guards = { "smartscreen", "consent", "credentialuibroker", "logonui", "lockapp" };
+        static void NotGuarded(System.Windows.Point p)
+        {
+            uint pid;
+            GetWindowThreadProcessId(WindowFromPoint(new Native.POINT { X = (int)p.X, Y = (int)p.Y }), out pid);
+            try
+            {
+                using (var owner = Process.GetProcessById((int)pid))
+                    if (!Guards.Contains(owner.ProcessName.ToLowerInvariant())) return;
+            }
+            catch (ArgumentException) { return; }
+            throw new Fail("Windows is asking him something in a box of its own. Only he may answer it.");
         }
 
         System.Windows.Point Target(Dictionary<string, object> a)
@@ -527,6 +543,7 @@ namespace Utter
             Glide(p);
             Beat(140);
             Going();
+            NotGuarded(p);
             _stage.Press();
             for (int n = 0; n < times; n++)
             {

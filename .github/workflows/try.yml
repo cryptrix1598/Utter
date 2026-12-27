@@ -4,18 +4,19 @@ jobs:
   safari:
     runs-on: macos-15
     timeout-minutes: 7
-    strategy: { fail-fast: false, matrix: { what: ['Opera GX', 'Google Chrome'], turn: [1, 2] } }
+    strategy: { fail-fast: false, matrix: { what: ['Google Chrome'], turn: [film, guard] } }
     steps:
       - uses: actions/checkout@v4
       - run: |
           swiftc -O -target $(uname -m)-apple-macos13.0 mac/Sources/{Settings,Keys,Paster,Audio,Music,Computer,Watch,Stage}.swift mac/test/computer/main.swift \
             -framework AppKit -framework SwiftUI -framework Carbon -framework CryptoKit -framework Network -framework AVFoundation -framework ScreenCaptureKit -o computertest
           if [ "${{ matrix.what }}" = "Opera GX" ]; then brew install --cask opera-gx 2>&1 | tail -2; xattr -dr com.apple.quarantine '/Applications/Opera GX.app' || true; fi
+          if [ "${{ matrix.turn }}" = film ]; then sudo xattr -dr com.apple.quarantine "/Applications/Google Chrome.app" || true; else T=guard; fi
           ./computertest coach_test1234567890 & P=$!
           r=0
           if [ "${{ matrix.what }}" = drive ]; then python3 mac/test/computer/drive.py coach_test1234567890 > film-log.txt 2>&1 || r=$?; screencapture -x film-end.png
-          else python3 mac/test/computer/film.py coach_test1234567890 "${{ matrix.what }}" > film-log.txt 2>&1; screencapture -x film-end.png; fi
-          kill $P; grep -E "^FAIL|Trace|Error" film-log.txt || true; exit $r
+          else python3 mac/test/computer/film.py coach_test1234567890 "${{ matrix.what }}" $T > film-log.txt 2>&1; screencapture -x film-end.png; fi
+          kill $P; grep -E "^GUARD|^FAIL|Trace|Error" film-log.txt || true; exit $r
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'try-${{ matrix.what }}-${{ matrix.turn }}', path: 'film*' }
