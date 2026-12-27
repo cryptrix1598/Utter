@@ -578,14 +578,21 @@ final class ComputerControl {
         guard path.count > 1, let bar = element(AXUIElementCreateApplication(app.processIdentifier), "AXMenuBar") else { throw Fail(text: "There’s no menu like that here.") }
         var at = bar
         for (n, want) in path.enumerated() {
-            var kids = node(at).kids
-            if n > 0 { kids = kids.flatMap { k -> [AXUIElement] in let m = node(k); return m.role == "AXMenu" ? m.kids : [k] } }
-            guard let next = kids.first(where: { node($0).title == want }) else {
-                if n > 0 { press(53) }
+            // A menu takes a moment to open, and until then its items are nowhere on screen.
+            var found: AXUIElement?
+            for turn in 0..<8 {
+                var kids = node(at).kids
+                if n > 0 { kids = kids.flatMap { k -> [AXUIElement] in let m = node(k); return m.role == "AXMenu" ? m.kids : [k] } }
+                found = kids.first { node($0).title == want }
+                if let f = found, node(f).rect.width > 0 { break }
+                if turn < 7 { usleep(90_000) }
+            }
+            guard let next = found else {
+                if n > 0 { press(53); usleep(260_000) }
                 throw Fail(text: "There’s no “\(want.prefix(40))” in the menu.")
             }
             guard node(next).enabled else {
-                if n > 0 { press(53) }
+                if n > 0 { press(53); usleep(260_000) }
                 throw Fail(text: "“\(want.prefix(40))” is greyed out in the menu.")
             }
             items = [next]

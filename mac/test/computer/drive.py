@@ -213,7 +213,7 @@ if box:
     ok('clicks it', do('click', i=box['i'])['ok'])
     ok('types', do('type', text='Hello from ATLAS, caf\u00e9 \U0001F642\nsecond line')['ok'])
     value = (find(do('see'), 'text box', 'field') or {}).get('value', '')
-    ok('the words are there', 'Hello from ATLAS, caf\u00e9' in value and 'second line' in value, value)
+    ok('the words are there', 'Hello from ATLAS, caf\u00e9' in value and 'second line' in value.lower(), value)   # macOS likes a capital there
     picture('screen-typing')
     t = time.time()
     do('type', text=' and this is typed slowly enough to watch')
