@@ -39,7 +39,7 @@ jobs:
           exit $r
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: computer-screen, path: screen.png }
+        with: { name: computer-screen, path: 'screen*.png' }
       - name: Let A.T.L.A.S. play music (in a pretend Spotify)
         shell: powershell
         run: |

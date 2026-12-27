@@ -8,7 +8,7 @@ import SwiftUI
 /// working in stays in front. Every call can come from any thread. Same looks as `app/src/Stage.cs`.
 final class Stage {
     private static let blue = NSColor(srgbRed: 0.25, green: 0.45, blue: 1, alpha: 1)
-    private static let ink = NSColor(srgbRed: 0.02, green: 0.03, blue: 0.07, alpha: 0.88)
+    private static let ink = NSColor(srgbRed: 0.02, green: 0.03, blue: 0.07, alpha: 0.95)
 
     private var panel: NSPanel?, card: NSPanel?
     private var timer: Timer?
@@ -245,7 +245,7 @@ private struct Card: View {
         }
         .padding(18)
         .frame(width: 380, height: 158)
-        .background(RoundedRectangle(cornerRadius: 18).fill(Color(red: 0.02, green: 0.03, blue: 0.07).opacity(0.94)))
+        .background(RoundedRectangle(cornerRadius: 18).fill(Color(red: 0.02, green: 0.03, blue: 0.07).opacity(0.985)))
         .overlay(RoundedRectangle(cornerRadius: 18).stroke(Color(red: 0.25, green: 0.45, blue: 1).opacity(0.8), lineWidth: 1))
         .shadow(color: Color(red: 0.25, green: 0.45, blue: 1).opacity(0.45), radius: 9)
         .frame(width: 400, height: 178)

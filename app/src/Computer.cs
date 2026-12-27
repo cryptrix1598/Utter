@@ -684,9 +684,12 @@ namespace Utter
             Beat(250);
             Press(0x54, 0x11);
             AutomationElement bar = null;
-            for (int k = 0; k < 12 && bar == null; k++)
+            for (int k = 0; k < 20 && bar == null; k++)
             {
                 Thread.Sleep(110);
+                Going();
+                // Not every browser puts the cursor up there by itself.
+                if (k == 6 || k == 13) Press(0x4C, 0x11);
                 try
                 {
                     var e = AutomationElement.FocusedElement;
@@ -695,7 +698,12 @@ namespace Utter
                 catch (ElementNotAvailableException) { }
                 catch (COMException) { }
             }
-            if (bar == null) return false;
+            if (bar == null)
+            {
+                Press(0x57, 0x11);   // nothing to type in: close that tab, and let Windows open the page
+                Thread.Sleep(200);
+                return false;
+            }
             try
             {
                 var r = bar.Current.BoundingRectangle;

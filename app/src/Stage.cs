@@ -22,7 +22,7 @@ namespace Utter
     /// </summary>
     internal sealed class Stage
     {
-        static readonly Color Blue = Color.FromRgb(64, 115, 255), Ink = Color.FromArgb(224, 5, 8, 18);
+        static readonly Color Blue = Color.FromRgb(64, 115, 255), Ink = Color.FromArgb(242, 5, 8, 18);
         const double MouseW = 900, MouseH = 150;   // the window that rides on the mouse, with the ring in its middle
 
         [DllImport("user32.dll")] static extern IntPtr GetMessageExtraInfo();
@@ -144,7 +144,7 @@ namespace Utter
                 all.Children.Add(row);
                 _card = new Sheet(new Border
                 {
-                    Background = new SolidColorBrush(Color.FromArgb(240, 5, 8, 18)), BorderBrush = new SolidColorBrush(Color.FromArgb(204, 64, 115, 255)), BorderThickness = new Thickness(1),
+                    Background = new SolidColorBrush(Color.FromArgb(251, 5, 8, 18)), BorderBrush = new SolidColorBrush(Color.FromArgb(204, 64, 115, 255)), BorderThickness = new Thickness(1),
                     CornerRadius = new CornerRadius(18), Padding = new Thickness(18), Margin = new Thickness(12), Child = all,
                     Effect = new DropShadowEffect { Color = Blue, BlurRadius = 20, ShadowDepth = 0, Opacity = 0.5 },
                 }, false);

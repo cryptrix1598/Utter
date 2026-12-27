@@ -416,7 +416,9 @@ final class ComputerControl {
             let e: Double = t * t * t * (t * (t * 6 - 15) + 10)
             let side: Double = t >= 1 ? 0 : sin(Double.pi * e) * bend
             let at = CGPoint(x: Double(from.x) + dx * e - dy * side, y: Double(from.y) + dy * e + dx * side)
-            CGEvent(mouseEventSource: source(), mouseType: .mouseMoved, mouseCursorPosition: at, mouseButton: .left)?.post(tap: .cghidEventTap)
+            let m = CGEvent(mouseEventSource: source(), mouseType: .mouseMoved, mouseCursorPosition: at, mouseButton: .left)
+            m?.flags = []
+            m?.post(tap: .cghidEventTap)
             if t >= 1 { break }
             usleep(8_000)
             if stopped { break }
@@ -440,6 +442,7 @@ final class ComputerControl {
             for down in [true, false] {
                 let e = CGEvent(mouseEventSource: source(), mouseType: right ? (down ? .rightMouseDown : .rightMouseUp) : (down ? .leftMouseDown : .leftMouseUp), mouseCursorPosition: p, mouseButton: right ? .right : .left)
                 e?.setIntegerValueField(.mouseEventClickState, value: Int64(n))
+                e?.flags = []   // macOS may still think Cmd is down from a moment ago, and then a link opens in the background
                 e?.post(tap: .cghidEventTap)
                 usleep(28_000)
             }
@@ -533,7 +536,9 @@ final class ComputerControl {
         stage.say(up ? "Scrolling up" : "Scrolling down")
         try glide(to: p)
         for _ in 0..<25 {
-            CGEvent(scrollWheelEvent2Source: source(), units: .pixel, wheelCount: 1, wheel1: up ? 22 : -22, wheel2: 0, wheel3: 0)?.post(tap: .cghidEventTap)
+            let s = CGEvent(scrollWheelEvent2Source: source(), units: .pixel, wheelCount: 1, wheel1: up ? 22 : -22, wheel2: 0, wheel3: 0)
+            s?.flags = []
+            s?.post(tap: .cghidEventTap)
             usleep(quick ? 5_000 : 18_000)
         }
         usleep(260_000)
@@ -588,6 +593,24 @@ final class ComputerControl {
         items = []
     }
 
+    private func isBar(_ e: AXUIElement) -> Bool {
+        let kind = attr(e, "AXRole") as? String
+        return (kind == "AXTextField" || kind == "AXComboBox") && (attr(e, "AXSubrole") as? String) != "AXSecureTextField"
+    }
+    /// The address bar: the widest box to type in that isn't part of the page.
+    private func addressBar(_ root: AXUIElement) -> AXUIElement? {
+        guard let w = element(root, "AXFocusedWindow") ?? (attr(root, "AXWindows") as? [AXUIElement])?.first else { return nil }
+        var next = [w], best: (AXUIElement, CGFloat)?, seen = 0
+        while !next.isEmpty, seen < 500 {
+            let e = next.removeFirst(), n = node(e)
+            seen += 1
+            if n.role == "AXWebArea" { continue }
+            if isBar(e), n.rect.width > max(150, best?.1 ?? 0) { best = (e, n.rect.width) }
+            next += n.kids
+        }
+        return best?.0
+    }
+
     /// Goes to an address the way you would: a new tab, up to the bar, type it, Enter. False when no browser is open for it.
     private func visit(_ u: URL) throws -> Bool {
         guard !quick else { return false }
@@ -610,11 +633,18 @@ final class ComputerControl {
         beat(0.25)
         press(17, .maskCommand)
         var bar: AXUIElement?
-        for _ in 0..<12 where bar == nil {
+        for n in 0..<20 where bar == nil {
             usleep(110_000)
-            if let f = element(root, "AXFocusedUIElement"), let kind = attr(f, "AXRole") as? String, kind == "AXTextField" || kind == "AXComboBox", (attr(f, "AXSubrole") as? String) != "AXSecureTextField" { bar = f }
+            try going()
+            // Not every browser puts the cursor up there by itself, or says that it did.
+            if n == 6 || n == 13 { press(37, .maskCommand) }
+            bar = [element(root, "AXFocusedUIElement")].compactMap { $0 }.first(where: isBar) ?? (n > 6 ? addressBar(root) : nil)
         }
-        guard let field = bar else { return false }
+        guard let field = bar else {
+            press(13, .maskCommand)   // nothing to type in: close that tab, and let macOS open the page
+            usleep(200_000)
+            return false
+        }
         let spot = node(field).rect, host = (u.host ?? "").replacingOccurrences(of: "www.", with: "")
         if spot.width > 20 {
             stage.aim(spot, "Going to \(host)")

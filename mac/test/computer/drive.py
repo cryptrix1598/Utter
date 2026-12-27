@@ -113,6 +113,14 @@ def card():
     return found[0] if found else None
 
 
+def picture(name, after=0):
+    """What the screen looks like while he works (Windows; film.py does this on the Mac)."""
+    if MAC:
+        return
+    ps = f'Start-Sleep -Milliseconds {after}; Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b=[Windows.Forms.Screen]::PrimaryScreen.Bounds; $i=New-Object Drawing.Bitmap $b.Width,$b.Height; [Drawing.Graphics]::FromImage($i).CopyFromScreen(0,0,0,0,$i.Size); $i.Save((Join-Path (Get-Location) "{name}.png"))'
+    return subprocess.Popen(['powershell', '-NoProfile', '-Command', ps])
+
+
 def human_type(text):
     if MAC:
         subprocess.run(['osascript', '-e', f'tell application "System Events" to keystroke "{text}"'], timeout=20)
@@ -203,6 +211,7 @@ if box:
     ok('types', do('type', text='Hello from ATLAS, caf\u00e9 \U0001F642\nsecond line')['ok'])
     value = (find(do('see'), 'text box', 'field') or {}).get('value', '')
     ok('the words are there', 'Hello from ATLAS, caf\u00e9' in value and 'second line' in value, value)
+    picture('screen-typing')
     t = time.time()
     do('type', text=' and this is typed slowly enough to watch')
     ok('types at a speed you can watch', .9 < time.time() - t < 5, f'{time.time() - t:.1f}s')
@@ -263,6 +272,9 @@ if b:
         th, out = asked()
         c = card()
         ok('the card is up', c is not None)
+        if want:
+            shot = picture('screen-card')
+            shot and shot.wait(20)
         if c:
             click_at(c[0] + c[2] * (.27 if want else .73), c[1] + c[3] * .74)
         th.join(4)
