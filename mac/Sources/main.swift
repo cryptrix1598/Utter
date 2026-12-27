@@ -4,7 +4,7 @@ import AVFoundation
 import ServiceManagement
 
 final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
-    static let version = "3.1.1"
+    static let version = "3.2.0"
     enum State { case idle, holding, locked, working }
 
     let s = Settings.shared

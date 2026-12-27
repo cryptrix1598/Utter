@@ -15,7 +15,7 @@ namespace Utter
 {
     internal sealed partial class App
     {
-        public const string Version = "3.1.1";
+        public const string Version = "3.2.0";
 
         enum State { Idle, Holding, Locked, Working }
 
@@ -138,7 +138,7 @@ namespace Utter
             _hook.Captured += OnCaptured;
             _hook.CoachKeyEnabled = _s.CoachEnabled;
             _hook.CoachTapped += ToggleCoach;
-            _computer = new ComputerControl(() => _s.CoachKey, () => _s.CoachUrl)
+            _computer = new ComputerControl(() => _s.CoachKey, () => _s.CoachUrl, _ui)
             {
                 Note = t => _ui.BeginInvoke(new Action(() => { if (_state == State.Idle) _overlay.ShowMessage(t, 2600); })),
             };

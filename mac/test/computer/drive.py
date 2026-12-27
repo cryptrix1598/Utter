@@ -75,6 +75,44 @@ def human_click(item):
     time.sleep(.7)
 
 
+def click_at(x, y):
+    if MAC:
+        subprocess.run(['osascript', '-l', 'JavaScript', '-e', f'''ObjC.import("CoreGraphics"); ObjC.import("Foundation");
+            [5, 1, 2].forEach(t => {{ $.CGEventPost(0, $.CGEventCreateMouseEvent($(), t, $.CGPointMake({x}, {y}), 0)); $.NSThread.sleepForTimeInterval(0.08) }})'''], timeout=20)
+    else:
+        u = ctypes.windll.user32
+        u.SetCursorPos(int(x), int(y))
+        time.sleep(.1)
+        for what in (2, 4):
+            u.mouse_event(what, 0, 0, 0, 0)
+            time.sleep(.08)
+    time.sleep(.5)
+
+
+def card():
+    """Where the yes/no card is on screen: left, top, width, height."""
+    if MAC:
+        out = subprocess.run(['osascript', '-l', 'JavaScript', '-e', '''ObjC.import("CoreGraphics"); ObjC.bindFunction("CFMakeCollectable", ["id", ["void *"]]);
+            JSON.stringify(ObjC.deepUnwrap($.CFMakeCollectable($.CGWindowListCopyWindowInfo(1, 0))).map(w => w.kCGWindowBounds))'''], capture_output=True, text=True, timeout=20)
+        try:
+            return next(((b['X'], b['Y'], b['Width'], b['Height']) for b in json.loads(out.stdout) if (int(b['Width']), int(b['Height'])) == (400, 178)), None)
+        except Exception as e:
+            print('     no list of windows:', e, out.stderr[:300])
+            return None
+    found, u = [], ctypes.windll.user32
+
+    def each(h, _):
+        box, name = (ctypes.c_long * 4)(), ctypes.create_unicode_buffer(50)
+        u.GetWindowRect(h, box)
+        u.GetWindowTextW(h, name, 50)
+        w, t = box[2] - box[0], box[3] - box[1]
+        if u.IsWindowVisible(h) and name.value == 'Utter' and 1.9 < w / max(1, t) < 2.4 and 300 < w < 1300:
+            found.append((box[0], box[1], w, t))
+        return True
+    u.EnumWindows(ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)(each), 0)
+    return found[0] if found else None
+
+
 def human_type(text):
     if MAC:
         subprocess.run(['osascript', '-e', f'tell application "System Events" to keystroke "{text}"'], timeout=20)
@@ -150,7 +188,7 @@ if not on['allowed']:
     print('Accessibility is not allowed on this machine: stopping here')
     sys.exit(bad)
 ok('nothing works before a job starts', do('see')['ok'] is False)
-do('begin')
+do('begin', task='Write a note, then fill in a form')
 
 ok('opens an app', do('open', app='TextEdit' if MAC else 'Notepad')['ok'])
 time.sleep(1.5)
@@ -165,6 +203,12 @@ if box:
     ok('types', do('type', text='Hello from ATLAS, caf\u00e9 \U0001F642\nsecond line')['ok'])
     value = (find(do('see'), 'text box', 'field') or {}).get('value', '')
     ok('the words are there', 'Hello from ATLAS, caf\u00e9' in value and 'second line' in value, value)
+    t = time.time()
+    do('type', text=' and this is typed slowly enough to watch')
+    ok('types at a speed you can watch', .9 < time.time() - t < 5, f'{time.time() - t:.1f}s')
+    t = time.time()
+    do('type', text='and a long one goes faster ' * 40)
+    ok('but a long text does not take forever', time.time() - t < 14, f'{time.time() - t:.1f}s')
     do('keys', keys='mod+a')
     do('type', text='Replaced')
     value = (find(do('see'), 'text box', 'field') or {}).get('value', '')
@@ -195,6 +239,41 @@ if b:
         do('click', i=n['i'])
         do('type', text='Josh')
     ok('fills in a form', 'Josh' in json.dumps(find(do('see'), 'field', name='your name')))
+    # The browser is in front now: he goes there the way you would, by typing the address.
+    t = time.time()
+    ok('goes to an address by typing it', do('open', url='http://127.0.0.1:8123/typed')['ok'] and time.time() - t > 2, f'{time.time() - t:.1f}s')
+    v = look(lambda v: '/typed' in v.get('url', ''), 8)
+    ok('and gets there', v.get('url', '').endswith('/typed'), v.get('url'))
+    b = find(v, 'button', name='press me')
+    if b:
+        do('click', i=b['i'])
+        t = time.time()
+        n = find(v, 'field', name='your name')
+        do('click', i=n['i'])
+        ok('the mouse glides', .4 < time.time() - t < 3, f'{time.time() - t:.1f}s')
+
+    # A yes on the screen
+    def asked(**how):
+        out = {}
+        th = threading.Thread(target=lambda: out.update(do('ask', text='press \u201cPlace order\u201d in this browser')))
+        th.start()
+        time.sleep(1.2)
+        return th, out
+    for want in (True, False):
+        th, out = asked()
+        c = card()
+        ok('the card is up', c is not None)
+        if c:
+            click_at(c[0] + c[2] * (.27 if want else .73), c[1] + c[3] * .74)
+        th.join(4)
+        ok('yes means yes' if want else 'no means no', out.get('yes') is want, out)
+        do('answered')
+        th.join(5)
+    th, out = asked()
+    do('answered')
+    th.join(5)
+    ok('answered somewhere else: it goes away', out.get('ok') and 'yes' not in out and card() is None, out)
+    ok('the window he was in is still in front', do('see').get('url', '').endswith('/typed'))
     p = find(do('see'), 'password box')
     ok('sees the password box, not what is in it', p is not None and p.get('value') == '(hidden)', p)
     if p:
@@ -211,7 +290,16 @@ if b:
             time.sleep(2)
             ok('carries on once it is gone', do('begin')['ok'])
 
+th = None
+if view and b:
+    out = {}
+    th = threading.Thread(target=lambda: out.update(do('ask', text='press something')))
+    th.start()
+    time.sleep(1)
 human_esc()
+if th:
+    th.join(5)
+    ok('Esc also answers the card', out.get('stopped') is True, out)
 r = do('see')
 ok('Esc stops him', r['ok'] is False and r.get('stopped') is True)
 ok('and he stays stopped', do('click', i=0).get('stopped') is True)

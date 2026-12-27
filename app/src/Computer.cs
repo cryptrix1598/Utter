@@ -39,13 +39,17 @@ namespace Utter
         readonly object _turn = new object();   // one action at a time
         readonly Music _music = new Music();
         readonly Watcher _watch;
+        readonly Stage _stage;
+        readonly Random _dice = new Random();
+        bool _quick;   // no show: straight to it
         TcpListener _listener;
-        volatile bool _on, _working, _stopped;
-        DateTime _seen = DateTime.MinValue, _shown = DateTime.MinValue;
+        volatile bool _on, _busy, _stopped;
+        bool _working { get { return _busy; } set { _busy = value; if (!value) _stage.End(); } }
+        DateTime _seen = DateTime.MinValue;
         List<AutomationElement> _items = new List<AutomationElement>();
         Front _looked;   // the window those items are in
 
-        public ComputerControl(Func<string> coachKey, Func<string> coachUrl) { _coachKey = coachKey; _coachUrl = coachUrl; _watch = new Watcher(Say, Origin); }
+        public ComputerControl(Func<string> coachKey, Func<string> coachUrl, System.Windows.Threading.Dispatcher ui) { _coachKey = coachKey; _coachUrl = coachUrl; _stage = new Stage(ui); _watch = new Watcher(Say, Origin); }
 
         /// <summary>Esc was pressed. True when it stopped a job, or the watching, so nothing else should react to the key.</summary>
         public bool Escape()
@@ -53,6 +57,7 @@ namespace Utter
             if (_watch.On) { _watch.Stop("esc"); Say("A.T.L.A.S. stopped watching"); return true; }
             if (!_working || _stopped) return false;
             _stopped = true;
+            _stage.End();
             Say("A.T.L.A.S. stopped");
             return true;
         }
@@ -110,6 +115,18 @@ namespace Utter
             int code; Dictionary<string, object> json, music;
             lock (_turn) code = Answer(lines[0].Split(' ')[0], head, Encoding.UTF8.GetString(data.GetRange(cut, length).ToArray()), out json, out music);
             if (music != null && Str(music, "do") == "watched") { _watch.Tell(s, Head(200, "application/x-ndjson")); return; }
+            if (music != null && Str(music, "do") == "ask")
+            {
+                bool? yes = null;
+                using (var done = new ManualResetEventSlim())
+                {
+                    _stage.Ask(Clean(Str(music, "text"), 260), y => { yes = y; try { done.Set(); } catch (ObjectDisposedException) { } });
+                    done.Wait(TimeSpan.FromMinutes(5));
+                }
+                if (_stopped) { json = Bad("Stopped with Esc."); json["stopped"] = true; }
+                else { json = new Dictionary<string, object> { { "ok", true } }; if (yes != null) json["yes"] = yes.Value; }
+                music = null;
+            }
             if (music != null)
             {
                 // Music needs the switch on, but it isn't a job: nothing is clicked or typed.
@@ -159,6 +176,15 @@ namespace Utter
             Dictionary<string, object> a = null;
             try { a = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(body); } catch { }
             if (a == null || !(Val(a, "do") is string)) { json = Bad("bad request"); return 400; }
+            // His yes can take a while, so it's waited for outside the lock. The card is his to press: nothing A.T.L.A.S. does reaches it.
+            if (Str(a, "do") == "ask" || Str(a, "do") == "answered")
+            {
+                Fresh();
+                if (!_on || !_working || _stopped) { json = Bad("No job is running."); json["stopped"] = true; }
+                else if (Str(a, "do") == "ask") music = a;
+                else { _stage.Unask(); json = new Dictionary<string, object> { { "ok", true } }; }
+                return 200;
+            }
             if (Music.Words.Contains(Str(a, "do")) || Str(a, "do") == "watched")
             {
                 Fresh();
@@ -193,6 +219,7 @@ namespace Utter
         {
             if (_on && (DateTime.UtcNow - _seen).TotalSeconds > 90) { _on = false; _working = false; _music.Quiet(); _watch.Stop("off"); }
             _seen = DateTime.UtcNow;
+            _stage.Touch();
         }
 
         Dictionary<string, object> Run(string what, Dictionary<string, object> a)
@@ -213,14 +240,15 @@ namespace Utter
                     _watch.Start();
                     return none;
                 case "unwatch": _watch.Stop("done"); return none;
-                case "begin": _watch.Stop("done"); _stopped = false; _working = true; _shown = DateTime.MinValue; Tell(); return none;
+                case "begin": _watch.Stop("done"); _stopped = false; _working = true; _quick = Str(a, "pace") == "quick"; _stage.Begin(Clean(Str(a, "task"), 200)); return none;
                 case "end": _working = false; _items.Clear(); _looked = new Front(); return none;
             }
             Going();
-            Tell();
             switch (what)
             {
-                case "see": return See();
+                case "see":
+                    _stage.Tell("Looking", true);
+                    try { return See(); } finally { _stage.Tell("Thinking", true); }
                 case "open": Open(a); break;
                 case "switch": Switch(a); break;
                 case "click": Click(a); break;
@@ -237,13 +265,6 @@ namespace Utter
         {
             if (_stopped) throw new Fail("Stopped with Esc.", true);
             if (!_working) throw new Fail("No job is running.", true);
-        }
-
-        void Tell()
-        {
-            if ((DateTime.UtcNow - _shown).TotalSeconds < 2) return;
-            _shown = DateTime.UtcNow;
-            Say("A.T.L.A.S. is driving · Esc stops");
         }
 
         static readonly string[] OffLimits = {
@@ -470,19 +491,24 @@ namespace Utter
             return p;
         }
 
-        /// <summary>Slides the pointer over, so you can see where he's going.</summary>
+        /// <summary>Moves the pointer the way a hand does: off gently, a slight curve, and slowing into the spot.</summary>
         void Glide(System.Windows.Point p)
         {
             Native.POINT from;
             Native.GetCursorPos(out from);
-            for (int k = 1; k <= 14; k++)
+            double dx = p.X - from.X, dy = p.Y - from.Y, far = Math.Sqrt(dx * dx + dy * dy);
+            double time = _quick ? 0.12 : far < 4 ? 0 : Math.Min(1, 0.34 + far / 1900), bend = far < 40 ? 0 : Math.Min(62, far * 0.09) * (dx * dy < 0 ? -1 : 1) / far;
+            var clock = Stopwatch.StartNew();
+            while (true)
             {
-                double t = k / 14.0, e = t * t * (3 - 2 * t);
-                Native.Send(Mouse(MoveTo, (int)Math.Round(from.X + (p.X - from.X) * e), (int)Math.Round(from.Y + (p.Y - from.Y) * e)));
-                Thread.Sleep(11);
+                double t = time == 0 ? 1 : Math.Min(1, clock.Elapsed.TotalSeconds / time), e = t * t * t * (t * (t * 6 - 15) + 10), side = t >= 1 ? 0 : Math.Sin(Math.PI * e) * bend;
+                Native.Send(Mouse(MoveTo, (int)Math.Round(from.X + dx * e - dy * side), (int)Math.Round(from.Y + dy * e + dx * side)));
+                if (t >= 1 || _stopped) break;
+                Thread.Sleep(8);
             }
             Going();
         }
+        void Beat(int ms) { if (!_quick) Thread.Sleep(ms); }
 
         void Click(Dictionary<string, object> a)
         {
@@ -490,7 +516,18 @@ namespace Utter
             var p = Target(a);
             bool right = Val(a, "right") as bool? ?? false;
             int times = Math.Max(1, Math.Min(3, Val(a, "times") as int? ?? 1));
+            try
+            {
+                var c = _items[(int)Val(a, "i")].Current;
+                string name = Clean(c.Name, 44), kind;
+                Roles.TryGetValue(c.ControlType, out kind);
+                _stage.Aim(c.BoundingRectangle, (kind == "field" || kind == "text box" ? "Going to" : "Clicking") + (name == "" ? " here" : " “" + name + "”"));
+            }
+            catch (ElementNotAvailableException) { }
             Glide(p);
+            Beat(140);
+            Going();
+            _stage.Press();
             for (int n = 0; n < times; n++)
             {
                 Native.Send(Mouse(right ? 0x0008u : 0x0002u)); Thread.Sleep(28);
@@ -527,11 +564,19 @@ namespace Utter
             if (text == "" || text.Length > 4000) throw new Fail("Nothing to type, or too much at once.");
             Back();
             NotSecret();
-            int n = 0;
-            foreach (char ch in text.Replace("\r", ""))
+            _stage.Tell("Typing");
+            Write(text);
+            Thread.Sleep(150);
+        }
+
+        /// <summary>Letter by letter, at the speed of someone who types well. Long texts go faster, so nobody waits.</summary>
+        void Write(string text, double most = 7000)
+        {
+            text = text.Replace("\r", "");
+            double each = _quick ? 1 : Math.Min(46, most / Math.Max(1, text.Length)), owed = 0;
+            foreach (char ch in text)
             {
-                if (n++ % 12 == 0) Going();
-                if (ch == '\n') { Press(0x0D); continue; }
+                if (ch == '\n') { Going(); Press(0x0D); continue; }
                 var pair = new Native.INPUT[2];
                 for (int k = 0; k < 2; k++)
                 {
@@ -539,9 +584,14 @@ namespace Utter
                     pair[k].u.ki = new Native.KEYBDINPUT { wScan = ch, dwFlags = 0x4u | (k == 1 ? Native.KEYEVENTF_KEYUP : 0), dwExtraInfo = Native.InjectedTag };
                 }
                 Native.Send(pair);
-                if (n % 4 == 0) Thread.Sleep(8);
+                // The first half of an emoji: the rest has to follow at once.
+                if (char.IsHighSurrogate(ch)) continue;
+                owed += each * (ch == ' ' ? 1.5 : 0.55 + _dice.NextDouble() * 0.85);
+                if (owed < 12) continue;
+                Thread.Sleep((int)owed);
+                owed = 0;
+                Going();
             }
-            Thread.Sleep(150);
         }
 
         static readonly Dictionary<string, ushort> Codes = new Dictionary<string, ushort> {
@@ -567,6 +617,8 @@ namespace Utter
             if (code == 0x1B && mods.Contains(0x11)) throw new Fail("Use open to start an app.");
             Back();
             NotSecret();
+            _stage.Tell("Pressing " + string.Join(" + ", combo.Split('+').Select(x => x.Trim()).Where(x => x != "").Select(x => x.ToLowerInvariant() == "mod" ? "Ctrl" : char.ToUpperInvariant(x[0]) + x.Substring(1))));
+            Beat(200);
             Press(code, mods.Distinct().ToArray());
             Thread.Sleep(280);
         }
@@ -578,8 +630,9 @@ namespace Utter
             System.Windows.Point p;
             if (Val(a, "i") is int) p = Target(a);
             else { var r = AutomationElement.FromHandle(f.Hwnd).Current.BoundingRectangle; p = new System.Windows.Point(r.X + r.Width / 2, r.Y + r.Height / 2); }
+            _stage.Tell(Str(a, "to") == "up" ? "Scrolling up" : "Scrolling down");
             Glide(p);
-            for (int k = 0; k < 5; k++) { Native.Send(Mouse(0x0800, 0, 0, Str(a, "to") == "up" ? 120 : -120)); Thread.Sleep(24); }
+            for (int k = 0; k < 15; k++) { Native.Send(Mouse(0x0800, 0, 0, Str(a, "to") == "up" ? 40 : -40)); Thread.Sleep(_quick ? 8 : 30); }
             Thread.Sleep(260);
         }
 
@@ -618,6 +671,53 @@ namespace Utter
             InFront();
         }
 
+        static readonly string[] Browsers = { "chrome", "msedge", "opera", "brave", "vivaldi", "firefox", "arc" };
+
+        /// <summary>Goes to an address the way you would: a new tab, up to the bar, type it, Enter. False when no browser is in front.</summary>
+        bool Visit(Uri u)
+        {
+            if (_quick) return false;
+            Front f;
+            try { f = InFront(); } catch (Fail) { return false; }
+            if (!Browsers.Contains((f.Process ?? "").ToLowerInvariant())) return false;
+            _stage.Tell("Opening a new tab");
+            Beat(250);
+            Press(0x54, 0x11);
+            AutomationElement bar = null;
+            for (int k = 0; k < 12 && bar == null; k++)
+            {
+                Thread.Sleep(110);
+                try
+                {
+                    var e = AutomationElement.FocusedElement;
+                    if (e != null && e.Current.ProcessId == f.Pid && !e.Current.IsPassword && (e.Current.ControlType == ControlType.Edit || e.Current.ControlType == ControlType.ComboBox)) bar = e;
+                }
+                catch (ElementNotAvailableException) { }
+                catch (COMException) { }
+            }
+            if (bar == null) return false;
+            try
+            {
+                var r = bar.Current.BoundingRectangle;
+                if (!r.IsEmpty && r.Width > 20)
+                {
+                    _stage.Aim(r, "Going to " + u.Host.Replace("www.", ""));
+                    Glide(new System.Windows.Point(r.X + Math.Min(r.Width * 0.3, 220), r.Y + r.Height / 2));
+                }
+            }
+            catch (ElementNotAvailableException) { }
+            // What people type, unless it matters.
+            var text = u.AbsoluteUri;
+            if (text.StartsWith("https://")) text = text.Substring(8);
+            if (text.EndsWith("/") && text.Count(c => c == '/') == 1) text = text.TrimEnd('/');
+            Write(text, 3000);
+            Press(0x2E);   // the browser may have guessed the rest of an address he's been to
+            Beat(120);
+            Press(0x0D);
+            Thread.Sleep(1500);
+            return true;
+        }
+
         void Open(Dictionary<string, object> a)
         {
             var before = Native.GetForegroundWindow();
@@ -627,6 +727,8 @@ namespace Utter
                 var text = Str(a, "url");
                 Uri u;
                 if (!Uri.TryCreate(text.Contains("://") ? text : "https://" + text, UriKind.Absolute, out u) || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "") throw new Fail("That isn’t a web address.");
+                if (Visit(u)) return;
+                _stage.Tell("Opening " + u.Host);
                 Process.Start(new ProcessStartInfo(u.AbsoluteUri) { UseShellExecute = true });
                 Thread.Sleep(1600);
                 return;
@@ -653,6 +755,7 @@ namespace Utter
             if (hit.Value == null) throw new Fail("There’s no app called " + name + " on this PC.");
             foreach (var w in new[] { "powershell", "terminal", "command prompt", "ubuntu", "git bash", "git cmd", "registry editor", "1password", "bitwarden", "keepass", "lastpass", "dashlane" }) if (hit.Key.Contains(w)) Allowed("cmd");
             Allowed(Path.GetFileNameWithoutExtension(hit.Value.Split('\\').Last()));
+            _stage.Tell("Opening " + hit.Key);
             Process.Start(new ProcessStartInfo("explorer.exe", "\"shell:AppsFolder\\" + hit.Value.Replace("\"", "") + "\"") { UseShellExecute = true });
             for (int k = 0; k < 80 && Native.GetForegroundWindow() == before; k++) Thread.Sleep(100);
             Thread.Sleep(700);

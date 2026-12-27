@@ -20,16 +20,17 @@ final class ComputerControl {
     private let q = DispatchQueue(label: "utter.computer")
     private let music = Music()
     private let watcher = Watcher()
+    private let stage = Stage()
+    private var quick = false   // no show: straight to it
     private var listener: NWListener?
     private var on = false, lastSeen = Date.distantPast
     private var items: [AXUIElement] = []
     private var looked: pid_t = 0   // the app those items are in
     private var page: String?       // the address, when it's a web page
-    private var shown = Date.distantPast
     // Read by the key tap too.
     private let lock = NSLock()
     private var _working = false, _stopped = false
-    private var working: Bool { get { lock.lock(); defer { lock.unlock() }; return _working } set { lock.lock(); _working = newValue; lock.unlock() } }
+    private var working: Bool { get { lock.lock(); defer { lock.unlock() }; return _working } set { lock.lock(); _working = newValue; lock.unlock(); if !newValue { stage.end() } } }
     private var stopped: Bool { get { lock.lock(); defer { lock.unlock() }; return _stopped } set { lock.lock(); _stopped = newValue; lock.unlock() } }
 
     init(coachKey: @escaping () -> String, coachUrl: @escaping () -> String) {
@@ -46,6 +47,7 @@ final class ComputerControl {
         }
         guard working, !stopped else { return false }
         stopped = true
+        stage.end()
         note?("A.T.L.A.S. stopped")
         return true
     }
@@ -125,6 +127,18 @@ final class ComputerControl {
             music.q.async { self.play(what, a, c) }
             return nil
         }
+        // His yes can take a while, so it's answered later. The card is his to press: nothing A.T.L.A.S. does reaches it.
+        if what == "ask" || what == "answered" {
+            fresh()
+            guard on, working, !stopped else { return (200, ["ok": false, "error": "No job is running.", "stopped": true]) }
+            if what == "answered" { stage.unask(); return (200, ["ok": true]) }
+            stage.ask(String((a["text"] as? String ?? "").prefix(260))) { [weak self] yes in
+                guard let self = self else { return }
+                let halted = self.stopped
+                self.q.async { self.reply(c, 200, halted ? ["ok": false, "error": "Stopped with Esc.", "stopped": true] : yes.map { ["ok": true, "yes": $0] } ?? ["ok": true]) }
+            }
+            return nil
+        }
         do {
             var out = try run(what, a)
             out["ok"] = true
@@ -155,6 +169,7 @@ final class ComputerControl {
     private func fresh() {
         if on && Date().timeIntervalSince(lastSeen) > 90 { on = false; working = false; music.quiet(); watcher.stop("off") }
         lastSeen = Date()
+        stage.touch()
     }
 
     private func run(_ what: String, _ a: [String: Any]) throws -> [String: Any] {
@@ -185,8 +200,9 @@ final class ComputerControl {
             watcher.stop("done")
             guard AXIsProcessTrusted() else { throw Fail(text: "Allow Utter in System Settings, Privacy & Security, Accessibility.") }
             guard !IsSecureEventInputEnabled() else { throw Fail(text: ComputerControl.secret, stopped: true) }
-            stopped = false; working = true; shown = .distantPast
-            tell()
+            stopped = false; working = true
+            quick = a["pace"] as? String == "quick"
+            stage.begin((a["task"] as? String ?? "").replacingOccurrences(of: "\n", with: " "))
             return [:]
         case "end":
             working = false; items = []; looked = 0
@@ -194,9 +210,11 @@ final class ComputerControl {
         default: break
         }
         try going()
-        tell()
         switch what {
-        case "see": return try see()
+        case "see":
+            stage.say("Looking", busy: true)
+            defer { stage.say("Thinking", busy: true) }
+            return try see()
         case "open": try open(a)
         case "switch": try bring(a)
         case "menu": try menu(a)
@@ -215,12 +233,6 @@ final class ComputerControl {
         if !working { throw Fail(text: "No job is running.", stopped: true) }
         // macOS hides every key press while a password box has the keyboard, so Esc couldn't stop him there.
         if IsSecureEventInputEnabled() { working = false; throw Fail(text: ComputerControl.secret, stopped: true) }
-    }
-
-    private func tell() {
-        guard Date().timeIntervalSince(shown) > 2 else { return }
-        shown = Date()
-        DispatchQueue.main.async { self.note?("A.T.L.A.S. is driving · Esc stops") }
     }
 
     private static let secret = "A password box has the keyboard. That part is yours, then ask me again."
@@ -392,21 +404,38 @@ final class ComputerControl {
         return p
     }
 
-    /// Slides the pointer over, so you can see where he's going.
+    /// Moves the pointer the way a hand does: off gently, a slight curve, and slowing into the spot.
     private func glide(to p: CGPoint) throws {
         let from = CGEvent(source: nil)?.location ?? p
-        for k in 1...14 {
-            let t = Double(k) / 14, e = t * t * (3 - 2 * t)
-            CGEvent(mouseEventSource: source(), mouseType: .mouseMoved, mouseCursorPosition: CGPoint(x: from.x + (p.x - from.x) * e, y: from.y + (p.y - from.y) * e), mouseButton: .left)?.post(tap: .cghidEventTap)
-            usleep(11_000)
+        let dx = Double(p.x - from.x), dy = Double(p.y - from.y), far = (dx * dx + dy * dy).squareRoot()
+        let time: Double = quick ? 0.12 : far < 4 ? 0 : min(1, 0.34 + far / 1700)
+        let bend: Double = far < 40 ? 0 : min(56, far * 0.09) * (dx * dy < 0 ? -1 : 1) / far
+        let start = Date()
+        while true {
+            let t: Double = time == 0 ? 1 : min(1, Date().timeIntervalSince(start) / time)
+            let e: Double = t * t * t * (t * (t * 6 - 15) + 10)
+            let side: Double = t >= 1 ? 0 : sin(Double.pi * e) * bend
+            let at = CGPoint(x: Double(from.x) + dx * e - dy * side, y: Double(from.y) + dy * e + dx * side)
+            CGEvent(mouseEventSource: source(), mouseType: .mouseMoved, mouseCursorPosition: at, mouseButton: .left)?.post(tap: .cghidEventTap)
+            if t >= 1 { break }
+            usleep(8_000)
+            if stopped { break }
         }
         try going()
     }
+    private func beat(_ seconds: Double) { if !quick { usleep(UInt32(seconds * 1_000_000)) } }
 
     private func click(_ a: [String: Any]) throws {
         _ = try back()
         let p = try target(a), right = a["right"] as? Bool ?? false, times = max(1, min(3, a["times"] as? Int ?? 1))
+        if let i = a["i"] as? Int {
+            let n = node(items[i]), kind = ComputerControl.roles[n.role] ?? "", name = String(self.name(items[i], n, kind).prefix(44))
+            stage.aim(n.rect, (kind == "field" || kind == "text box" ? "Going to" : "Clicking") + (name.isEmpty ? " here" : " “\(name)”"))
+        }
         try glide(to: p)
+        beat(0.14)
+        try going()
+        stage.press()
         for n in 1...times {
             for down in [true, false] {
                 let e = CGEvent(mouseEventSource: source(), mouseType: right ? (down ? .rightMouseDown : .rightMouseUp) : (down ? .leftMouseDown : .leftMouseUp), mouseCursorPosition: p, mouseButton: right ? .right : .left)
@@ -436,25 +465,36 @@ final class ComputerControl {
     private func type(_ text: String) throws {
         guard !text.isEmpty, text.count <= 4000 else { throw Fail(text: "Nothing to type, or too much at once.") }
         try notSecret(try back())
-        for (n, line) in text.replacingOccurrences(of: "\r", with: "").components(separatedBy: "\n").enumerated() {
-            if n > 0 { press(36) }
-            var rest = Array(line.utf16)[...]
-            while !rest.isEmpty {
-                try going()
-                var take = min(12, rest.count)
-                if take < rest.count, UTF16.isLeadSurrogate(rest[rest.startIndex + take - 1]) { take -= 1 }   // don't split an emoji
-                let part = Array(rest.prefix(take))
-                rest = rest.dropFirst(take)
-                for down in [true, false] {
-                    let e = CGEvent(keyboardEventSource: source(), virtualKey: 0, keyDown: down)
-                    e?.flags = []
-                    e?.keyboardSetUnicodeString(stringLength: part.count, unicodeString: part)
-                    e?.post(tap: .cghidEventTap)
-                }
-                usleep(14_000)
-            }
-        }
+        stage.say("Typing")
+        try write(text)
         usleep(150_000)
+    }
+
+    /// Letter by letter, at the speed of someone who types well. Long texts go faster, so nobody waits.
+    private func write(_ text: String, most: Double = 7) throws {
+        let clean = text.replacingOccurrences(of: "\r", with: ""), each = quick ? 0.001 : min(0.046, most / Double(max(1, clean.count)))
+        var some: [UniChar] = [], waiting = 0.0
+        func flush() throws {
+            guard !some.isEmpty else { return }
+            try going()
+            for down in [true, false] {
+                let e = CGEvent(keyboardEventSource: source(), virtualKey: 0, keyDown: down)
+                e?.flags = []
+                e?.keyboardSetUnicodeString(stringLength: some.count, unicodeString: some)
+                e?.post(tap: .cghidEventTap)
+            }
+            some = []
+            usleep(UInt32(max(0.004, waiting) * 1_000_000))
+            waiting = 0
+        }
+        for ch in clean {
+            if ch == "\n" { try flush(); press(36); continue }
+            some += Array(String(ch).utf16)
+            waiting += each * (ch == " " ? 1.5 : Double.random(in: 0.55...1.4))
+            // One letter at a time, or a few when each would take less than a blink.
+            if waiting >= 0.012 || some.count >= 12 { try flush() }
+        }
+        try flush()
     }
 
     static let codes: [String: Int] = [
@@ -478,6 +518,8 @@ final class ComputerControl {
         guard let k = code else { throw Fail(text: "I don’t know the keys “\(combo.prefix(30))”.") }
         if k == 49 && !flags.isDisjoint(with: [.maskCommand, .maskAlternate]) { throw Fail(text: "Use open to start an app.") }
         try notSecret(try back())
+        stage.say("Pressing " + parts.map { $0 == "mod" ? "Cmd" : $0.capitalized }.joined(separator: " + "))
+        beat(0.2)
         press(k, flags)
         usleep(280_000)
     }
@@ -487,11 +529,12 @@ final class ComputerControl {
         var p = CGPoint.zero
         if a["i"] is Int { p = try target(a) }
         else if let w = element(AXUIElementCreateApplication(app.processIdentifier), "AXFocusedWindow") { let r = node(w).rect; p = CGPoint(x: r.midX, y: r.midY) }
-        try glide(to: p)
         let up = (a["to"] as? String) == "up"
-        for _ in 0..<10 {
-            CGEvent(scrollWheelEvent2Source: source(), units: .pixel, wheelCount: 1, wheel1: up ? 55 : -55, wheel2: 0, wheel3: 0)?.post(tap: .cghidEventTap)
-            usleep(12_000)
+        stage.say(up ? "Scrolling up" : "Scrolling down")
+        try glide(to: p)
+        for _ in 0..<25 {
+            CGEvent(scrollWheelEvent2Source: source(), units: .pixel, wheelCount: 1, wheel1: up ? 22 : -22, wheel2: 0, wheel3: 0)?.post(tap: .cghidEventTap)
+            usleep(quick ? 5_000 : 18_000)
         }
         usleep(260_000)
     }
@@ -545,12 +588,58 @@ final class ComputerControl {
         items = []
     }
 
+    /// Goes to an address the way you would: a new tab, up to the bar, type it, Enter. False when no browser is open for it.
+    private func visit(_ u: URL) throws -> Bool {
+        guard !quick else { return false }
+        let known = ComputerControl.chromium + ["com.apple.safari", "org.mozilla.firefox"]
+        let isBrowser = { (id: String?) in known.contains { (id ?? "").lowercased().hasPrefix($0) } }
+        let app: NSRunningApplication? = DispatchQueue.main.sync {
+            if let f = NSWorkspace.shared.frontmostApplication, isBrowser(f.bundleIdentifier) { return f }
+            guard let d = NSWorkspace.shared.urlForApplication(toOpen: u).flatMap({ Bundle(url: $0)?.bundleIdentifier }), isBrowser(d) else { return nil }
+            return NSWorkspace.shared.runningApplications.first { $0.bundleIdentifier == d }
+        }
+        guard let b = app else { return false }
+        let root = AXUIElementCreateApplication(b.processIdentifier)
+        AXUIElementSetMessagingTimeout(root, 0.8)
+        wake(root, b.bundleIdentifier)
+        guard let windows = attr(root, "AXWindows") as? [AXUIElement], !windows.isEmpty else { return false }
+        looked = b.processIdentifier
+        defer { looked = 0 }
+        _ = try back()
+        stage.say("Opening a new tab")
+        beat(0.25)
+        press(17, .maskCommand)
+        var bar: AXUIElement?
+        for _ in 0..<12 where bar == nil {
+            usleep(110_000)
+            if let f = element(root, "AXFocusedUIElement"), let kind = attr(f, "AXRole") as? String, kind == "AXTextField" || kind == "AXComboBox", (attr(f, "AXSubrole") as? String) != "AXSecureTextField" { bar = f }
+        }
+        guard let field = bar else { return false }
+        let spot = node(field).rect, host = (u.host ?? "").replacingOccurrences(of: "www.", with: "")
+        if spot.width > 20 {
+            stage.aim(spot, "Going to \(host)")
+            try glide(to: CGPoint(x: spot.minX + min(spot.width * 0.3, 180), y: spot.midY))
+        }
+        // What people type, unless it matters.
+        var text = u.absoluteString
+        if text.hasPrefix("https://") { text = String(text.dropFirst(8)) }
+        if text.hasSuffix("/"), text.filter({ $0 == "/" }).count == 1 { text = String(text.dropLast()) }
+        try write(text, most: 3)
+        press(117)   // the browser may have guessed the rest of an address he's been to
+        beat(0.12)
+        press(36)
+        usleep(1_500_000)
+        return true
+    }
+
     private func open(_ a: [String: Any]) throws {
         looked = 0
         let before = DispatchQueue.main.sync { NSWorkspace.shared.frontmostApplication?.processIdentifier }
         if let raw = a["url"] as? String {
             let text = raw.contains("://") ? raw : "https://" + raw
             guard let u = URL(string: text), let s = u.scheme?.lowercased(), s == "https" || s == "http", u.host != nil else { throw Fail(text: "That isn’t a web address.") }
+            if try visit(u) { return }
+            stage.say("Opening \(u.host ?? "it")")
             DispatchQueue.main.sync { _ = NSWorkspace.shared.open(u) }
             usleep(1_600_000)
             return
@@ -569,6 +658,7 @@ final class ComputerControl {
         // The exact name first, then the shortest one that contains it: "chrome" is Google Chrome.
         guard let app = found.first(where: { $0.0 == name }) ?? found.filter({ $0.0.contains(name) }).min(by: { $0.0.count < $1.0.count }) else { throw Fail(text: "There’s no app called \(name) on this Mac.") }
         try allowed(Bundle(url: app.1)?.bundleIdentifier)
+        stage.say("Opening \(app.1.deletingPathExtension().lastPathComponent)")
         let c = NSWorkspace.OpenConfiguration()
         c.activates = true
         let done = DispatchSemaphore(value: 0)

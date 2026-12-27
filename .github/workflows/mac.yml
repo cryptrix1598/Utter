@@ -33,8 +33,8 @@ jobs:
           retention-days: 30
       - name: Let A.T.L.A.S. use the computer
         run: |
-          swiftc -O -target $(uname -m)-apple-macos13.0 mac/Sources/{Settings,Keys,Paster,Audio,Music,Computer,Watch}.swift mac/test/computer/main.swift \
-            -framework AppKit -framework Carbon -framework CryptoKit -framework Network -framework AVFoundation -framework ScreenCaptureKit -o computertest
+          swiftc -O -target $(uname -m)-apple-macos13.0 mac/Sources/{Settings,Keys,Paster,Audio,Music,Computer,Watch,Stage}.swift mac/test/computer/main.swift \
+            -framework AppKit -framework SwiftUI -framework Carbon -framework CryptoKit -framework Network -framework AVFoundation -framework ScreenCaptureKit -o computertest
           ./computertest coach_test1234567890 & P=$!
           r=0; python3 mac/test/computer/drive.py coach_test1234567890 || r=$?
           screencapture -x computer.png || true; kill $P; killall TextEdit Safari 2>/dev/null || true
@@ -42,6 +42,16 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: computer-screen, path: computer.png }
+      - name: Film him using a website
+        if: always()
+        continue-on-error: true
+        run: |
+          ./computertest coach_test1234567890 & P=$!
+          python3 mac/test/computer/film.py coach_test1234567890 || true
+          kill $P; killall Safari 2>/dev/null || true; ls -la film* || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: film, path: 'film*' }
       - name: Let A.T.L.A.S. play music (in a pretend Spotify)
         run: |
           mac/test/music/setup.sh
