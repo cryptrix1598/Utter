@@ -40,6 +40,7 @@ namespace Utter
         Native.RECT _area;
         double _scale = 1;
         bool _on, _busy;
+        int _frames;
 
         public Stage(Dispatcher ui) { _ui = ui; }
 
@@ -59,6 +60,7 @@ namespace Utter
                 if (!_on) CompositionTarget.Rendering += Frame;
                 _on = true;
                 _area = new Native.RECT();
+                _frames = 0;
                 foreach (var s in new[] { _edge, _bar, _mouse }) s.Show();
                 Place();
             });
@@ -234,7 +236,8 @@ namespace Utter
             var mi = new Native.MONITORINFO { cbSize = Marshal.SizeOf(typeof(Native.MONITORINFO)) };
             if (!Native.GetMonitorInfo(mon, ref mi)) return;
             var r = mi.rcMonitor;
-            if (r.Left != _area.Left || r.Top != _area.Top || r.Right != _area.Right || r.Bottom != _area.Bottom)
+            // Now and then even when nothing moved: Windows, or the window itself, may have put it elsewhere.
+            if (_frames++ % 20 == 0 || r.Left != _area.Left || r.Top != _area.Top || r.Right != _area.Right || r.Bottom != _area.Bottom)
             {
                 uint dx = 96, dy = 96;
                 try { Native.GetDpiForMonitor(mon, 0, out dx, out dy); } catch { }

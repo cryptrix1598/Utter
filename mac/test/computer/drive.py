@@ -99,17 +99,20 @@ def card():
         except Exception as e:
             print('     no list of windows:', e, out.stderr[:300])
             return None
-    found, u = [], ctypes.windll.user32
+    found, u, all_ = [], ctypes.windll.user32, []
 
     def each(h, _):
         box, name = (ctypes.c_long * 4)(), ctypes.create_unicode_buffer(50)
         u.GetWindowRect(h, box)
         u.GetWindowTextW(h, name, 50)
         w, t = box[2] - box[0], box[3] - box[1]
+        if name.value == 'Utter':
+            all_.append((bool(u.IsWindowVisible(h)), hex(u.GetWindowLongW(h, -20) & 0xffffffff), *box))
         if u.IsWindowVisible(h) and name.value == 'Utter' and 1.9 < w / max(1, t) < 2.4 and 300 < w < 1300:
             found.append((box[0], box[1], w, t))
         return True
     u.EnumWindows(ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)(each), 0)
+    print('     windows:', all_)
     return found[0] if found else None
 
 
