@@ -38,8 +38,8 @@ for _ in range(20):
         time.sleep(.5)
 app = sys.argv[2] if len(sys.argv) > 2 else 'Safari'
 out = app.lower().replace(' ', '-')
-subprocess.run(['open', '-a', f'/Applications/{app}.app', 'https://example.com'])
-time.sleep(12 if app != 'Safari' else 6)
+subprocess.Popen(['open', '-a', f'/Applications/{app}.app', 'https://example.com'])   # it can hang on these machines
+time.sleep(20 if app != 'Safari' else 6)
 do('begin', task='Go to asenvra.com and fill in the booking form for me')
 r = do('see')
 print(json.dumps(r)[:1500])
