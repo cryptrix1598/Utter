@@ -476,7 +476,10 @@ final class ComputerControl {
     /// Letter by letter, at the speed of someone who types well. Long texts go faster, so nobody waits.
     private func write(_ text: String, most: Double = 7) throws {
         let clean = text.replacingOccurrences(of: "\r", with: ""), each = quick ? 0.001 : min(0.046, most / Double(max(1, clean.count)))
-        var some: [UniChar] = [], waiting = 0.0
+        // By the clock, so a slow app doesn't add up.
+        var some: [UniChar] = [], due = 0.0
+        let start = Date()
+        func ahead() -> Double { due - Date().timeIntervalSince(start) }
         func flush() throws {
             guard !some.isEmpty else { return }
             try going()
@@ -487,15 +490,14 @@ final class ComputerControl {
                 e?.post(tap: .cghidEventTap)
             }
             some = []
-            usleep(UInt32(max(0.004, waiting) * 1_000_000))
-            waiting = 0
+            usleep(UInt32(max(0.003, min(0.3, ahead())) * 1_000_000))
         }
         for ch in clean {
             if ch == "\n" { try flush(); press(36); continue }
             some += Array(String(ch).utf16)
-            waiting += each * (ch == " " ? 1.5 : Double.random(in: 0.55...1.4))
+            due += each * (ch == " " ? 1.5 : Double.random(in: 0.55...1.4))
             // One letter at a time, or a few when each would take less than a blink.
-            if waiting >= 0.012 || some.count >= 12 { try flush() }
+            if ahead() >= 0.012 || some.count >= 16 { try flush() }
         }
         try flush()
     }

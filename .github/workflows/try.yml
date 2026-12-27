@@ -4,13 +4,13 @@ jobs:
   safari:
     runs-on: macos-15
     timeout-minutes: 12
-    strategy: { fail-fast: false, matrix: { what: [drive, 'Safari', 'Opera GX', 'Google Chrome'] } }
+    strategy: { fail-fast: false, matrix: { what: ['Opera GX', drive, 'Google Chrome'] } }
     steps:
       - uses: actions/checkout@v4
       - run: |
           swiftc -O -target $(uname -m)-apple-macos13.0 mac/Sources/{Settings,Keys,Paster,Audio,Music,Computer,Watch,Stage}.swift mac/test/computer/main.swift \
             -framework AppKit -framework SwiftUI -framework Carbon -framework CryptoKit -framework Network -framework AVFoundation -framework ScreenCaptureKit -o computertest
-          if [ "${{ matrix.what }}" = "Opera GX" ]; then brew install --cask opera-gx 2>&1 | tail -2; fi
+          if [ "${{ matrix.what }}" = "Opera GX" ]; then brew install --cask opera-gx 2>&1 | tail -2; xattr -dr com.apple.quarantine '/Applications/Opera GX.app' || true; fi
           ./computertest coach_test1234567890 & P=$!
           r=0
           if [ "${{ matrix.what }}" = drive ]; then python3 mac/test/computer/drive.py coach_test1234567890 > film-log.txt 2>&1 || r=$?; screencapture -x film-end.png

@@ -573,10 +573,12 @@ namespace Utter
         void Write(string text, double most = 7000)
         {
             text = text.Replace("\r", "");
-            double each = _quick ? 1 : Math.Min(46, most / Math.Max(1, text.Length)), owed = 0;
+            double each = _quick ? 1 : Math.Min(46, most / Math.Max(1, text.Length)), due = 0;
+            var clock = Stopwatch.StartNew();   // by the clock, so a slow app doesn't add up
             foreach (char ch in text)
             {
-                if (ch == '\n') { Going(); Press(0x0D); continue; }
+                Going();
+                if (ch == '\n') { Press(0x0D); continue; }
                 var pair = new Native.INPUT[2];
                 for (int k = 0; k < 2; k++)
                 {
@@ -586,11 +588,10 @@ namespace Utter
                 Native.Send(pair);
                 // The first half of an emoji: the rest has to follow at once.
                 if (char.IsHighSurrogate(ch)) continue;
-                owed += each * (ch == ' ' ? 1.5 : 0.55 + _dice.NextDouble() * 0.85);
-                if (owed < 12) continue;
-                Thread.Sleep((int)owed);
-                owed = 0;
-                Going();
+                due += each * (ch == ' ' ? 1.5 : 0.55 + _dice.NextDouble() * 0.85);
+                double ahead = due - clock.Elapsed.TotalMilliseconds;
+                if (ahead < 12) continue;
+                Thread.Sleep((int)Math.Min(300, ahead));
             }
         }
 
