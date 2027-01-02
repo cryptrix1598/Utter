@@ -15,7 +15,7 @@ namespace Utter
 {
     internal sealed partial class App
     {
-        public const string Version = "3.2.0";
+        public const string Version = "3.3.0";
 
         enum State { Idle, Holding, Locked, Working }
 
