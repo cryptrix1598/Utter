@@ -27,6 +27,7 @@ final class ComputerControl {
     private var items: [AXUIElement] = []
     private var looked: pid_t = 0   // the app those items are in
     private var page: String?       // the address, when it's a web page
+    private var pageBox: [Int]?      // where the web page sits in the window, in percent: left, top, right, bottom
     // Read by the key tap too.
     private let lock = NSLock()
     private var _working = false, _stopped = false
@@ -214,7 +215,7 @@ final class ComputerControl {
         case "see":
             stage.say("Looking", busy: true)
             defer { stage.say("Thinking", busy: true) }
-            return try see()
+            return try see(all: a["all"] as? Bool ?? false)
         case "open": try open(a)
         case "switch": try bring(a)
         case "menu": try menu(a)
@@ -322,22 +323,25 @@ final class ComputerControl {
         return u.path.count > 400 ? site : site + u.path
     }
 
-    private func see() throws -> [String: Any] {
+    /// `all`: everything in view, for a page that sorts it out itself. Without it, the short list older ones expect.
+    private func see(all: Bool) throws -> [String: Any] {
         let app = try front()
         looked = app.processIdentifier
         let root = AXUIElementCreateApplication(app.processIdentifier)
         AXUIElementSetMessagingTimeout(root, 0.8)
         let asked = wake(root, app.bundleIdentifier)
-        var list = look(root)
-        if asked && list.count < 25 { usleep(500_000); list = look(root) }
+        var list = look(root, all)
+        if asked && list.count < 25 { usleep(500_000); list = look(root, all) }
         let window = element(root, "AXFocusedWindow") ?? element(root, "AXMainWindow")
         var seen: [String: Any] = ["app": app.localizedName ?? "", "title": String((window.flatMap { attr($0, "AXTitle") as? String } ?? "").prefix(140)), "items": list]
         if let u = page { seen["url"] = u }
+        if all, let b = pageBox { seen["page"] = b }
         return seen
     }
 
-    private func look(_ root: AXUIElement) -> [[String: Any]] {
-        items = []; page = nil
+    private func look(_ root: AXUIElement, _ all: Bool) -> [[String: Any]] {
+        items = []; page = nil; pageBox = nil
+        let most = all ? 700 : 170, words = all ? 320 : 70
         guard let window = element(root, "AXFocusedWindow") ?? element(root, "AXMainWindow") ?? (attr(root, "AXWindows") as? [AXUIElement])?.first else { return [] }
         let focus = element(root, "AXFocusedUIElement")
         let area = node(window).rect
@@ -347,18 +351,23 @@ final class ComputerControl {
         // Reading order: top to bottom, the way the app lists its parts. An open menu comes first.
         var stack = [window]
         for k in (attr(root, "AXChildren") as? [AXUIElement]) ?? [] where (attr(k, "AXRole") as? String) == "AXMenu" { stack.append(k) }
-        while let e = stack.popLast(), visited < 5000, out.count < 170, Date() < end {
+        while let e = stack.popLast(), visited < 5000, out.count < most, Date() < end {
             visited += 1
             let n = node(e)
             let isMenu = n.role == "AXMenu" || n.role == "AXMenuItem"
             if !n.rect.isNull && n.rect.width > 0 && !isMenu && !n.rect.intersects(area) { continue }   // scrolled out of view
             if n.role == "AXWebArea" && page == nil { page = address(e) }
+            // Where the web page sits, so the browser's own buttons can be told apart from the page's.
+            if n.role == "AXWebArea" && pageBox == nil && !n.rect.isNull && n.rect.width > area.width * 0.4 {
+                let b = n.rect.intersection(area)
+                pageBox = [(b.minX - area.minX) / area.width, (b.minY - area.minY) / area.height, (b.maxX - area.minX) / area.width, (b.maxY - area.minY) / area.height].map { Int(($0 * 100).rounded()) }
+            }
             var into = true
             if let kind = ComputerControl.roles[n.role], n.rect.width > 2, n.rect.height > 2 {
                 let secure = n.sub == "AXSecureTextField"
                 let name = self.name(e, n, kind)
                 let plain = kind == "text" || kind == "image"
-                if !(plain && (name.isEmpty || texts >= 70)) && !(kind == "row" && name.isEmpty) {
+                if !(plain && (name.isEmpty || texts >= words)) && !(kind == "row" && name.isEmpty) {
                     if plain { texts += 1 }
                     var it: [String: Any] = ["i": items.count, "role": secure ? "password box" : n.sub == "AXSearchField" ? "search box" : kind, "name": name,
                                              "x": Int((n.rect.midX - area.minX) / area.width * 100), "y": Int((n.rect.midY - area.minY) / area.height * 100)]

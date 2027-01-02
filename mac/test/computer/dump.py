@@ -35,26 +35,26 @@ SITES = {
     'amazon': 'https://www.amazon.com/s?k=desk+lamp', 'youtube': 'https://www.youtube.com/results?search_query=lofi', 'google': 'https://www.google.com/search?q=pool+builders+new+jersey',
     'wikipedia': 'https://en.wikipedia.org/wiki/Swimming_pool', 'ebay': 'https://www.ebay.com/sch/i.html?_nkw=desk+lamp', 'github': 'https://github.com/explore', 'weather': 'https://weather.com', 'bing': 'https://www.bing.com/search?q=desk+lamp',
 }
+
+
+def go(url):
+    """The way a person does it: in the browser that's in front, whatever Windows opens links with."""
+    do('keys', keys='mod+l')
+    do('type', text=url)
+    do('keys', keys='enter')
+
+
 for name, url in SITES.items():
-    do('open', url=url)
+    go(url)
     looks = []
     t = time.time()
-    for n in range(5):
-        v = do('see')
-        looks.append({'at': round(time.time() - t, 2), 'n': len(v.get('items', [])), 'title': v.get('title')})
-        time.sleep(.5)
-    json.dump({'looks': looks, 'view': v}, open(f'{OUT}/{name}.json', 'w'), indent=1)
-    print(name, looks, flush=True)
+    while time.time() - t < 5:
+        v = do('see', all=True)
+        looks.append({'at': round(time.time() - t, 2), 'view': v})
+        time.sleep(.25)
+    short = do('see')
+    json.dump({'looks': looks, 'view': v, 'short': short}, open(f'{OUT}/{name}.json', 'w'))
+    print(name, [(l['at'], len(l['view'].get('items', []))) for l in looks], 'short', len(short.get('items', [])), flush=True)
     shot(name)
-# What he gets when he looks right after a click, the way he works today.
-do('open', url='https://en.wikipedia.org/wiki/Swimming_pool')
-v = do('see')
-x = next((x for x in v['items'] if x['role'] == 'link' and 12 < x['y'] < 90 and x['x'] > 20 and len(x['name']) > 5), None)
-t = time.time()
-if x:
-    do('click', i=x['i'])
-    for n in range(6):
-        w = do('see')
-        print('CLICK', x['name'], f'{time.time() - t:.2f}s', w.get('title'), w.get('url'), len(w.get('items', [])), flush=True)
 do('end')
 do('off')

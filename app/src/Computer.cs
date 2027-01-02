@@ -248,7 +248,7 @@ namespace Utter
             {
                 case "see":
                     _stage.Tell("Looking", true);
-                    try { return See(); } finally { _stage.Tell("Thinking", true); }
+                    try { return See(Val(a, "all") as bool? ?? false); } finally { _stage.Tell("Thinking", true); }
                 case "open": Open(a); break;
                 case "switch": Switch(a); break;
                 case "click": Click(a); break;
@@ -312,24 +312,25 @@ namespace Utter
             return r;
         }
 
-        Dictionary<string, object> See()
+        /// <summary>`all`: everything in view, for a page that sorts it out itself. Without it, the short list older ones expect.</summary>
+        Dictionary<string, object> See(bool all)
         {
             var f = InFront();
             // A frozen app must not freeze him too.
-            var job = Task.Run(() => Look(f));
+            var job = Task.Run(() => Look(f, all));
             if (!job.Wait(9000)) throw new Fail("That app isn’t answering.");
             var r = job.Result;
             if (((List<object>)r["items"]).Count < 12)
             {
                 // Browsers start describing the page only once someone asks.
                 Thread.Sleep(700);
-                job = Task.Run(() => Look(f));
+                job = Task.Run(() => Look(f, all));
                 if (job.Wait(9000)) r = job.Result;
             }
             return r;
         }
 
-        Dictionary<string, object> Look(Front f)
+        Dictionary<string, object> Look(Front f, bool all)
         {
             var window = AutomationElement.FromHandle(f.Hwnd);
             var area = window.Current.BoundingRectangle;
@@ -350,11 +351,12 @@ namespace Utter
             }
             var items = new List<AutomationElement>();
             var list = new List<object>();
-            int texts = 0;
+            int texts = 0, most = all ? 700 : 170, words = all ? 320 : 70;
             string last = null, url = null;
+            object page = null;
             foreach (var e in found)
             {
-                if (items.Count >= 170) break;
+                if (items.Count >= most) break;
                 try
                 {
                     var c = e.Cached;
@@ -362,10 +364,13 @@ namespace Utter
                     if (r.IsEmpty || r.Width <= 2 || r.Height <= 2) continue;
                     // A web page says its own address as its value.
                     if (url == null && c.ControlType == ControlType.Document) url = Address(e.GetCachedPropertyValue(ValuePattern.ValueProperty, true) as string);
+                    // Where the web page sits, so the browser's own buttons can be told apart from the page's.
+                    if (page == null && c.ControlType == ControlType.Document && r.Width > area.Width * 0.4)
+                        page = new[] { (r.X - area.X) / Math.Max(1, area.Width) * 100, (r.Y - area.Y) / Math.Max(1, area.Height) * 100, (r.Right - area.X) / Math.Max(1, area.Width) * 100, (r.Bottom - area.Y) / Math.Max(1, area.Height) * 100 }.Select(v => (object)(int)Math.Round(v)).ToList();
                     string kind = Roles[c.ControlType], name = Clean(c.Name, 110);
                     bool plain = kind == "text" || kind == "image", field = kind == "field" || kind == "text box";
                     if (name == "" && !plain) name = Clean(c.HelpText, 110);
-                    if (plain && (name == "" || texts >= 70 || name == last)) continue;
+                    if (plain && (name == "" || texts >= words || name == last)) continue;
                     if (kind == "row" && name == "") continue;
                     if (plain) texts++;
                     last = name;
@@ -394,6 +399,7 @@ namespace Utter
             _looked = f;
             var seen = new Dictionary<string, object> { { "app", AppName(f) }, { "title", Clean(window.Current.Name, 140) }, { "items", list } };
             if (url != null) seen["url"] = url;
+            if (all && page != null) seen["page"] = page;
             return seen;
         }
 
